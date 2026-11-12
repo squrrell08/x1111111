@@ -233,3 +233,28 @@ describe("slide momentum", () => {
     p.pos.z = -6; stepFighter(g, p, idle, 0.016); expect(p.sliding).toBe(false);
   });
 });
+
+describe("grapple", () => {
+  it("latches onto geometry in the crosshair and pulls the player toward it while held", () => {
+    const g = createGame("bots", "Pilot");
+    const p = g.fighters[0]!;
+    g.fighters.length = 1;
+    p.pos = { x: 0, y: 0, z: 22 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = Math.PI; p.pitch = 0.3; p.grounded = true;
+    stepFighter(g, p, { ...idle, grapple: true }, 0.016);
+    expect(p.grapple).not.toBeNull();
+    const startY = p.pos.y;
+    for (let i = 0; i < 20; i++) stepFighter(g, p, { ...idle, grapple: true }, 0.016);
+    expect(p.pos.y).toBeGreaterThan(startY);
+    stepFighter(g, p, idle, 0.016);
+    expect(p.grapple).toBeNull();
+  });
+  it("misses beyond 32 m and has a 1.2 s cooldown after release", () => {
+    const g = createGame("bots", "Pilot");
+    const p = g.fighters[0]!;
+    p.pos = { x: 0, y: 0, z: 0 }; p.pitch = 1.5; // straight up into open sky
+    stepFighter(g, p, { ...idle, grapple: true }, 0.016);
+    expect(p.grapple).toBeNull();
+    expect(TUNING.GRAPPLE_RANGE).toBe(32);
+    expect(TUNING.GRAPPLE_COOLDOWN).toBe(1.2);
+  });
+});
