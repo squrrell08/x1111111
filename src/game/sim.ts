@@ -20,6 +20,13 @@ export const TUNING = {
   HEIGHT: 1.8,
   EYE: 1.6,
   MAX_SPEED: 22,
+  GRAPPLE_RANGE: 32,
+  GRAPPLE_PULL: 46,
+  GRAPPLE_MAX_SPEED: 24,
+  GRAPPLE_GRAVITY_SCALE: 0.35,
+  GRAPPLE_RELEASE_DIST: 1.6,
+  GRAPPLE_MAX_TIME: 2.5,
+  GRAPPLE_COOLDOWN: 1.2,
   SLIDE_MIN_SPEED: 6,
   SLIDE_BOOST: 1.25,
   SLIDE_DURATION: 1.1,
@@ -109,13 +116,14 @@ export function buildStackyard(): Box[] {
   return m;
 }
 
-export type Input = { fwd: number; right: number; jump: boolean; slide?: boolean; fire: boolean; reload: boolean; weapon: number | null };
+export type Input = { fwd: number; right: number; jump: boolean; slide?: boolean; grapple?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
   id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
   hp: number; alive: boolean; respawnAt: number; kills: number; deaths: number;
   grounded: boolean; jumpsLeft: number; jumpHeld: boolean;
   sliding: boolean; slideHeld: boolean; slideUntil: number;
+  grapple: Vec3 | null; grappleHeld: boolean; grappleUntil: number; grappleReadyAt: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   loadout: Loadout;
@@ -154,6 +162,7 @@ function newFighter(id: number, name: string): Fighter {
     id, name, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0,
     hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
     sliding: false, slideHeld: false, slideUntil: 0,
+    grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
   };
 }
@@ -224,6 +233,7 @@ export function spawn(g: Game, f: Fighter) {
   f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
   f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
   f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
+  f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
 
@@ -300,6 +310,29 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
     } else if (f.jumpsLeft > 0) {
       f.jumpsLeft--; f.vel.y = T.DOUBLE_JUMP_V;
       if (wl > 0) { const s = Math.max(Math.hypot(f.vel.x, f.vel.z), T.WALK_SPEED); f.vel.x = wx * s; f.vel.z = wz * s; }
+    }
+  }
+
+  // grapple: press to latch onto geometry in the crosshair, hold to be pulled toward it
+  const grapplePressed = !!inp.grapple && !f.grappleHeld; f.grappleHeld = !!inp.grapple;
+  if (grapplePressed && !f.grapple && g.time >= f.grappleReadyAt) {
+    const o = eye(f), d = aimDir(f), t = rayWorld(g, o, d, T.GRAPPLE_RANGE);
+    if (t < T.GRAPPLE_RANGE) {
+      f.grapple = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
+      f.grappleUntil = g.time + T.GRAPPLE_MAX_TIME; f.sliding = false;
+    }
+  }
+  if (f.grapple) {
+    const o = eye(f), a = f.grapple;
+    const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, dl = Math.hypot(dx, dy, dz) || 1;
+    if (!inp.grapple || dl < T.GRAPPLE_RELEASE_DIST || g.time >= f.grappleUntil) {
+      f.grapple = null; f.grappleReadyAt = g.time + T.GRAPPLE_COOLDOWN; f.jumpsLeft = Math.max(f.jumpsLeft, 1);
+    } else {
+      f.vel.x += dx / dl * T.GRAPPLE_PULL * dt; f.vel.y += dy / dl * T.GRAPPLE_PULL * dt; f.vel.z += dz / dl * T.GRAPPLE_PULL * dt;
+      f.vel.y += T.GRAVITY * (1 - T.GRAPPLE_GRAVITY_SCALE) * dt; // partially cancel gravity below
+      const sp = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
+      if (sp > T.GRAPPLE_MAX_SPEED) { const k = T.GRAPPLE_MAX_SPEED / sp; f.vel.x *= k; f.vel.y *= k; f.vel.z *= k; }
+      f.grounded = false;
     }
   }
 
