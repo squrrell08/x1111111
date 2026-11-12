@@ -6,8 +6,12 @@ import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
-type Settings = { fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number };
-const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4 };
+type Settings = { fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
+  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean };
+const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
+  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true };
+const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
+const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
 
 const keys = new Set<string>();
 const mouse = { dx: 0, dy: 0, down: false, aim: false };
@@ -26,7 +30,7 @@ function stripeTexture(base: string, stripe: string, ribs: boolean) {
 
 const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"] as const;
 
-function MapMesh({ boxes }: { boxes: Box[] }) {
+function MapMesh({ boxes, textures, shadows }: { boxes: Box[]; textures: boolean; shadows: boolean }) {
   const tex = useMemo(() => ({
     floor: stripeTexture("#5a5d61", "#4a4c50", false),
     wall: stripeTexture("#8b8f94", "#777b80", false),
@@ -38,13 +42,16 @@ function MapMesh({ boxes }: { boxes: Box[] }) {
     <group>
       {boxes.map((b, i) => {
         const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
-        let map = b.kind === "container" ? tex.container[i % 5]! : tex[b.kind];
-        map = map.clone(); map.needsUpdate = true;
-        map.repeat.set(Math.max(sx, sz) / (b.kind === "floor" ? 4 : 3), b.kind === "floor" ? sz / 4 : sy / 3);
+        const color = b.kind === "container" ? CONTAINER_COLORS[i % 5]! : KIND_COLORS[b.kind as keyof typeof KIND_COLORS] ?? "#888888";
+        let map: THREE.Texture | null = null;
+        if (textures) {
+          map = (b.kind === "container" ? tex.container[i % 5]! : tex[b.kind as keyof typeof KIND_COLORS]).clone(); map.needsUpdate = true;
+          map.repeat.set(Math.max(sx, sz) / (b.kind === "floor" ? 4 : 3), b.kind === "floor" ? sz / 4 : sy / 3);
+        }
         return (
-          <mesh key={i} position={[(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2]} castShadow receiveShadow>
+          <mesh key={i} position={[(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2]} castShadow={shadows} receiveShadow={shadows}>
             <boxGeometry args={[sx, sy, sz]} />
-            <meshStandardMaterial map={map} roughness={b.kind === "container" ? 0.6 : 0.85} metalness={b.kind === "container" ? 0.3 : 0.05} />
+            <meshStandardMaterial key={textures ? "t" : "c"} map={map} color={textures ? "#ffffff" : color} roughness={b.kind === "container" ? 0.6 : 0.85} metalness={b.kind === "container" ? 0.3 : 0.05} />
           </mesh>
         );
       })}
@@ -147,18 +154,18 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
-      <fog attach="fog" args={["#a9b8c4", 40, 110]} />
+      {settings.fog && <fog attach="fog" args={["#a9b8c4", 40, 110]} />}
       <hemisphereLight args={["#dfe9f2", "#4a4036", 0.6]} />
-      <directionalLight position={[20, 30, 10]} intensity={2.2} color="#fff1d6" castShadow shadow-mapSize={[2048, 2048]}
+      <directionalLight position={[20, 30, 10]} intensity={settings.envLight ? 2.2 : 2.8} color="#fff1d6" castShadow={settings.shadows} shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-35} shadow-camera-right={35} shadow-camera-top={35} shadow-camera-bottom={-35} />
-      <Environment resolution={64}>
+      {settings.envLight ? <Environment resolution={64}>
         <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} />
         <Lightformer intensity={1} color="#ffc98a" position={[-5, 1, -1]} rotation-y={Math.PI / 2} scale={[20, 1, 1]} />
-      </Environment>
-      <MapMesh boxes={game.current.boxes} />
+      </Environment> : <ambientLight intensity={0.5} />}
+      <MapMesh boxes={game.current.boxes} textures={settings.textures} shadows={settings.shadows} />
       {game.current.fighters.slice(1).map((f, i) => (
         <group key={f.id} ref={(el) => { bots.current[i] = el; }}>
-          <mesh position={[0, 0.85, 0]} castShadow>
+          <mesh position={[0, 0.85, 0]} castShadow={settings.shadows}>
             <capsuleGeometry args={[0.38, 1, 4, 10]} />
             <meshStandardMaterial color="#e2572b" roughness={0.5} />
           </mesh>
@@ -336,8 +343,8 @@ export default function GameView() {
 
   return (
     <div ref={wrap} className="relative h-screen w-screen overflow-hidden bg-background font-sans text-foreground select-none">
-      <Canvas shadows camera={{ fov: settings.fov, near: 0.05, far: 300 }} frameloop={screen === "playing" && !g.over ? "always" : "demand"}
-        gl={{ antialias: true }} dpr={[1, 1.5]}>
+      <Canvas key={settings.antialias ? "aa" : "noaa"} shadows={settings.shadows} camera={{ fov: settings.fov, near: 0.05, far: 300 }} frameloop={screen === "playing" && !g.over ? "always" : "demand"}
+        gl={{ antialias: settings.antialias, powerPreference: "high-performance" }} dpr={[Math.min(0.5, settings.renderScale), settings.renderScale]}>
         <Scene game={game} settings={settings} onReady={() => force((n) => n + 1)} />
       </Canvas>
 
@@ -484,7 +491,17 @@ export default function GameView() {
                 <Slider label="Crosshair gap" min={0} max={16} step={1} value={settings.crossGap} onChange={(v) => setSettings({ ...settings, crossGap: v })} />
                 <label className="flex items-center justify-between text-sm">Crosshair color
                   <input type="color" value={settings.crossColor} onChange={(e) => setSettings({ ...settings, crossColor: e.target.value })} /></label>
-                <button className="btn-ghost" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>
+                <h3 className="font-display text-xl uppercase pt-2">Graphics</h3>
+                <Toggle label="Shadows" value={settings.shadows} onChange={(v) => setSettings({ ...settings, shadows: v })} />
+                <Toggle label="Textures" value={settings.textures} onChange={(v) => setSettings({ ...settings, textures: v })} />
+                <Toggle label="Anti-aliasing" value={settings.antialias} onChange={(v) => setSettings({ ...settings, antialias: v })} />
+                <Toggle label="Reflections / ambient lighting" value={settings.envLight} onChange={(v) => setSettings({ ...settings, envLight: v })} />
+                <Toggle label="Fog" value={settings.fog} onChange={(v) => setSettings({ ...settings, fog: v })} />
+                <Slider label="Render resolution" min={0.5} max={2} step={0.25} value={settings.renderScale} onChange={(v) => setSettings({ ...settings, renderScale: v })} />
+                <div className="flex gap-3">
+                  <button className="btn-ghost" onClick={() => setSettings({ ...settings, ...PERFORMANCE })}>Max performance</button>
+                  <button className="btn-ghost" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>
+                </div>
               </div>
             )}
           </div>
@@ -516,5 +533,14 @@ function Board({ g, inline }: { g: Game; inline?: boolean }) {
         <div key={f.id} className={`grid grid-cols-[1fr_3rem_3rem] py-1 ${f.id === 0 ? "text-primary" : ""}`}><span>{f.name}</span><span>{f.kills}</span><span>{f.deaths}</span></div>
       ))}
     </div>
+  );
+}
+
+function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-center justify-between text-sm">{label}
+      <button type="button" role="switch" aria-checked={value} onClick={() => onChange(!value)}
+        className={`w-16 border px-2 py-1 font-display uppercase ${value ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground"}`}>{value ? "On" : "Off"}</button>
+    </label>
   );
 }
