@@ -16,7 +16,7 @@
 - [x] Test caps, aiming and bindings; verify saved controls and iron/red-dot/scoped aiming in practice.
 - [x] Replace Stackyard with two connected playable levels, stairs, upper cover and safe spawns on both floors.
 - [x] Test stair access and both-floor collisions/spawns; verify the arena visually in practice.
-- [ ] Add rebindable Shift sprint and buff Stim while keeping the 30 m/s cap and 15-second cooldown.
-- [ ] Restore the original arena and alternate maps each completed practice and online round.
-- [ ] Test movement and rotation; verify sprint, Stim and both arenas in play.
-- [ ] Make Longshot-50 one-shot at any range, reduce its capacity to three rounds, lengthen its model, and test it.
+- [x] Add rebindable Shift sprint and buff Stim while keeping the 30 m/s cap and 15-second cooldown.
+- [x] Restore the original arena and alternate maps each completed practice and online round.
+- [x] Test movement and rotation; verify sprint, Stim and both arenas in play, including synchronized two-player rounds.
+- [x] Make Longshot-50 one-shot at any range, reduce its capacity to three rounds, lengthen its model, and test it.
