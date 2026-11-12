@@ -29,7 +29,7 @@ function restyle(source: THREE.Group, weapon: number, length: number) {
     node.frustumCulled = false;
   });
   if (weapon === 3) model.rotation.x = -Math.PI / 2;
-  else model.rotation.y = Math.PI;
+  else model.rotation.y = 0;
   model.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(model), size = bounds.getSize(new THREE.Vector3());
   const scale = length / Math.max(size.z, 0.01);
