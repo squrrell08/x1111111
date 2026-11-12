@@ -266,6 +266,7 @@ export default function GameView() {
   const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
   const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings">("play");
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
   const [showBoard, setShowBoard] = useState(false);
   const [name, setName] = useState("Player");
@@ -319,8 +320,9 @@ export default function GameView() {
   useEffect(() => {
     const saved = localStorage.getItem("gamma-settings");
     if (saved) try { const v = JSON.parse(saved); setSettings({ ...DEFAULTS, ...v, gadget: normalizeGadget(v.gadget), binds: { ...DEFAULT_BINDS, ...v.binds } }); } catch { /* ignore */ }
+    setSettingsLoaded(true);
   }, []);
-  useEffect(() => { localStorage.setItem("gamma-settings", JSON.stringify(settings)); binds = settings.binds; }, [settings]);
+  useEffect(() => { if (!settingsLoaded) return; localStorage.setItem("gamma-settings", JSON.stringify(settings)); binds = settings.binds; }, [settings, settingsLoaded]);
   useEffect(() => { const player = game.current.fighters[0]; if (player) equipGadget(player, settings.gadget); }, [settings.gadget]);
   const rebinding = useRef<Action | null>(null);
   const [listening, setListening] = useState<Action | null>(null);
