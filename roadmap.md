@@ -7,3 +7,6 @@
 - [x] Add hold-to-scope sniper aiming and self-blast rocket jumping.
 - [x] Test scope eligibility and rocket launch momentum; verify scoped firing, zoom release, weapon swap and pause reset in game.
 - [x] Test combat and movement rules; verify loadout, sliding, slide-jumping, knife swings, and weapon switching in practice. Two-player online combat remains unverified.
+- [ ] Raise the movement and grapple speed caps to 45 meters per second.
+- [ ] Add a saved Gadget selection in Settings: Grapple or None; allow grappling only when equipped.
+- [ ] Test speed limits and gadget eligibility; verify Settings selection persists and reaches practice play.
