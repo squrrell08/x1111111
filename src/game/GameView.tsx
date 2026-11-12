@@ -1,0 +1,352 @@
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Environment, Lightformer } from "@react-three/drei";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { createGame, step, WEAPONS, TUNING, type Game, type Input, type Box } from "./sim";
+
+type Settings = { fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number };
+const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4 };
+
+const keys = new Set<string>();
+const mouse = { dx: 0, dy: 0, down: false };
+
+function stripeTexture(base: string, stripe: string, ribs: boolean) {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const x = c.getContext("2d")!;
+  x.fillStyle = base; x.fillRect(0, 0, 128, 128);
+  x.fillStyle = stripe;
+  if (ribs) for (let i = 0; i < 128; i += 16) x.fillRect(i, 0, 5, 128);
+  else { for (let i = 0; i < 128; i += 32) { x.fillRect(i, 0, 1, 128); x.fillRect(0, i, 128, 1); } }
+  for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; x.fillRect(Math.random() * 128, Math.random() * 128, 3, 3); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"];
+
+function MapMesh({ boxes }: { boxes: Box[] }) {
+  const tex = useMemo(() => ({
+    floor: stripeTexture("#5a5d61", "#4a4c50", false),
+    wall: stripeTexture("#8b8f94", "#777b80", false),
+    bridge: stripeTexture("#d9a21b", "#2b2b2b", true),
+    booth: stripeTexture("#c8ccd0", "#a8acb0", false),
+    container: CONTAINER_COLORS.map((c) => stripeTexture(c, "rgba(0,0,0,0.25)", true)),
+  }), []);
+  return (
+    <group>
+      {boxes.map((b, i) => {
+        const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
+        let map = b.kind === "container" ? tex.container[i % 5] : tex[b.kind];
+        map = map.clone(); map.needsUpdate = true;
+        map.repeat.set(Math.max(sx, sz) / (b.kind === "floor" ? 4 : 3), b.kind === "floor" ? sz / 4 : sy / 3);
+        return (
+          <mesh key={i} position={[(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2]} castShadow receiveShadow>
+            <boxGeometry args={[sx, sy, sz]} />
+            <meshStandardMaterial map={map} roughness={b.kind === "container" ? 0.6 : 0.85} metalness={b.kind === "container" ? 0.3 : 0.05} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>; settings: Settings; onReady: () => void }) {
+  const { camera, gl } = useThree();
+  const bots = useRef<(THREE.Group | null)[]>([]);
+  const tracers = useRef<(THREE.Mesh | null)[]>([]);
+  const gun = useRef<THREE.Group>(null);
+  const ready = useRef(false);
+  const tilt = useRef(0);
+
+  useFrame((_, rawDt) => {
+    const g = game.current;
+    const dt = Math.min(rawDt, 0.05);
+    const p = g.fighters[0];
+    // look
+    const s = 0.0022 * settings.sens;
+    p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
+    mouse.dx = mouse.dy = 0;
+    const k = (c: string) => (keys.has(c) ? 1 : 0);
+    const num = ["Digit1", "Digit2", "Digit3"].findIndex((c) => keys.has(c));
+    const inp: Input = {
+      fwd: k("KeyW") - k("KeyS"), right: k("KeyD") - k("KeyA"), jump: keys.has("Space"),
+      fire: mouse.down, reload: keys.has("KeyR"), weapon: num >= 0 ? num : null,
+    };
+    step(g, inp, dt);
+
+    const cam = camera as THREE.PerspectiveCamera;
+    if (cam.fov !== settings.fov) { cam.fov = settings.fov; cam.updateProjectionMatrix(); }
+    cam.position.set(p.pos.x, p.pos.y + TUNING.EYE, p.pos.z);
+    const targetTilt = p.wallNormal ? (() => {
+      const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw); // camera right
+      return -(p.wallNormal.x * rx + p.wallNormal.z * rz) * 0.18;
+    })() : 0;
+    tilt.current += (targetTilt - tilt.current) * (1 - Math.exp(-10 * dt));
+    cam.rotation.set(p.pitch, p.yaw, tilt.current, "YXZ");
+
+    g.fighters.slice(1).forEach((f, i) => {
+      const m = bots.current[i]; if (!m) return;
+      m.visible = f.alive; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
+    });
+    tracers.current.forEach((m, i) => {
+      if (!m) return; const t = g.tracers[i];
+      m.visible = !!t; if (!t) return;
+      const a = new THREE.Vector3(t.from.x, t.from.y, t.from.z), b = new THREE.Vector3(t.to.x, t.to.y, t.to.z);
+      m.position.copy(a).lerp(b, 0.5); m.scale.set(1, 1, a.distanceTo(b)); m.lookAt(b);
+    });
+    if (gun.current) {
+      gun.current.position.copy(cam.position); gun.current.quaternion.copy(cam.quaternion);
+      const kick = Math.max(0, p.nextShot - g.time) * 2;
+      const bob = Math.sin(g.time * 12) * 0.015 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9) * (p.grounded ? 1 : 0);
+      const reloadDip = p.reloadUntil ? 0.25 : 0;
+      gun.current.children[0].position.set(0.28, -0.26 - bob - reloadDip, -0.55 + kick * 0.2);
+      gun.current.visible = p.alive;
+    }
+    if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
+  });
+
+  const w = WEAPONS[game.current.fighters[0].weapon];
+  const gunLen = w.cls === "Shotgun" ? 0.75 : w.cls === "SMG" ? 0.45 : 0.65;
+  return (
+    <>
+      <color attach="background" args={["#a9b8c4"]} />
+      <fog attach="fog" args={["#a9b8c4", 40, 110]} />
+      <hemisphereLight args={["#dfe9f2", "#4a4036", 0.6]} />
+      <directionalLight position={[20, 30, 10]} intensity={2.2} color="#fff1d6" castShadow shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-35} shadow-camera-right={35} shadow-camera-top={35} shadow-camera-bottom={-35} />
+      <Environment resolution={64}>
+        <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} />
+        <Lightformer intensity={1} color="#ffc98a" position={[-5, 1, -1]} rotation-y={Math.PI / 2} scale={[20, 1, 1]} />
+      </Environment>
+      <MapMesh boxes={game.current.boxes} />
+      {game.current.fighters.slice(1).map((f, i) => (
+        <group key={f.id} ref={(el) => { bots.current[i] = el; }}>
+          <mesh position={[0, 0.85, 0]} castShadow>
+            <capsuleGeometry args={[0.38, 1, 4, 10]} />
+            <meshStandardMaterial color="#e2572b" roughness={0.5} />
+          </mesh>
+          <mesh position={[0, 1.55, -0.3]}>
+            <boxGeometry args={[0.5, 0.14, 0.12]} />
+            <meshStandardMaterial color="#1b1d20" emissive="#ffd23f" emissiveIntensity={0.6} />
+          </mesh>
+          <mesh position={[0.3, 1.1, -0.4]}>
+            <boxGeometry args={[0.08, 0.1, 0.6]} />
+            <meshStandardMaterial color="#222" />
+          </mesh>
+        </group>
+      ))}
+      {Array.from({ length: 16 }).map((_, i) => (
+        <mesh key={i} ref={(el) => { tracers.current[i] = el; }} visible={false}>
+          <boxGeometry args={[0.025, 0.025, 1]} />
+          <meshBasicMaterial color="#ffe08a" transparent opacity={0.8} />
+        </mesh>
+      ))}
+      <group ref={gun}>
+        <group>
+          <mesh position={[0, 0, -gunLen / 2]}>
+            <boxGeometry args={[0.08, 0.1, gunLen]} />
+            <meshStandardMaterial color="#2a2d31" metalness={0.6} roughness={0.4} />
+          </mesh>
+          <mesh position={[0, -0.1, -0.08]}>
+            <boxGeometry args={[0.06, 0.16, 0.08]} />
+            <meshStandardMaterial color="#d9a21b" />
+          </mesh>
+        </group>
+      </group>
+    </>
+  );
+}
+
+function fmt(t: number) { const s = Math.max(0, Math.ceil(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+
+export default function GameView() {
+  const game = useRef<Game>(createGame());
+  const [, force] = useState(0);
+  const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
+  const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings">("play");
+  const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [loadout, setLoadout] = useState(0);
+  const [showBoard, setShowBoard] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("gamma-settings");
+    if (saved) try { setSettings({ ...DEFAULTS, ...JSON.parse(saved) }); } catch { /* ignore */ }
+  }, []);
+  useEffect(() => { localStorage.setItem("gamma-settings", JSON.stringify(settings)); }, [settings]);
+
+  useEffect(() => {
+    const kd = (e: KeyboardEvent) => { keys.add(e.code); if (e.code === "Tab") { e.preventDefault(); setShowBoard(true); } if (e.code === "Space") e.preventDefault(); };
+    const ku = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") setShowBoard(false); };
+    const mm = (e: MouseEvent) => { if (document.pointerLockElement) { mouse.dx += e.movementX; mouse.dy += e.movementY; } };
+    const md = (e: MouseEvent) => { if (e.button === 0 && document.pointerLockElement) mouse.down = true; };
+    const mu = (e: MouseEvent) => { if (e.button === 0) mouse.down = false; };
+    const pl = () => { if (!document.pointerLockElement) { mouse.down = false; keys.clear(); setScreen((s) => (s === "playing" ? "paused" : s)); } };
+    window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
+    window.addEventListener("mousemove", mm); window.addEventListener("mousedown", md); window.addEventListener("mouseup", mu);
+    document.addEventListener("pointerlockchange", pl);
+    const iv = setInterval(() => force((n) => n + 1), 100);
+    return () => {
+      window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
+      window.removeEventListener("mousemove", mm); window.removeEventListener("mousedown", md); window.removeEventListener("mouseup", mu);
+      document.removeEventListener("pointerlockchange", pl); clearInterval(iv);
+    };
+  }, []);
+
+  const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
+  const startMatch = () => { game.current = createGame(); game.current.fighters[0].weapon = loadout; lock(); };
+
+  const g = game.current, p = g.fighters[0], w = WEAPONS[p.weapon];
+  const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
+  const paused = screen !== "playing" || !!g.over;
+  if (paused) { /* freeze the sim while in menus */ }
+  const hitRecent = g.time - g.hitMarkerAt < 0.12;
+  const dmgRecent = g.time - g.damageAt < 0.3;
+  const speed = Math.hypot(p.vel.x, p.vel.z);
+
+  return (
+    <div ref={wrap} className="relative h-screen w-screen overflow-hidden bg-background font-sans text-foreground select-none">
+      <Canvas shadows camera={{ fov: settings.fov, near: 0.05, far: 300 }} frameloop={paused && screen !== "playing" ? "never" : "always"}
+        gl={{ antialias: true }} dpr={[1, 1.5]}>
+        <Scene game={game} settings={settings} onReady={() => force((n) => n + 1)} />
+      </Canvas>
+
+      {screen === "playing" && !g.over && (
+        <>
+          {/* crosshair */}
+          <div className="pointer-events-none absolute left-1/2 top-1/2">
+            {[[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
+              <div key={i} className="absolute" style={{
+                background: settings.crossColor, boxShadow: "0 0 0 1px rgba(0,0,0,.6)",
+                width: x ? settings.crossSize : 2, height: y ? settings.crossSize : 2,
+                left: x ? (x > 0 ? settings.crossGap : -settings.crossGap - settings.crossSize) : -1,
+                top: y ? (y > 0 ? settings.crossGap : -settings.crossGap - settings.crossSize) : -1,
+              }} />
+            ))}
+            {hitRecent && <div className="absolute -left-3 -top-3 h-6 w-6 rotate-45 border-2 border-x-transparent border-primary-foreground" />}
+          </div>
+          {dmgRecent && <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_120px_rgba(220,40,20,0.55)]" />}
+          {!p.alive && <div className="absolute inset-0 grid place-items-center bg-destructive/30 text-4xl font-display uppercase tracking-widest">Eliminated — respawning</div>}
+
+          <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 font-display">
+            <div className="bg-card/80 px-3 py-1 text-lg">{p.kills} <span className="text-muted-foreground text-xs">/ {TUNING.KILLS_TO_WIN}</span></div>
+            <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{fmt(TUNING.MATCH_TIME - g.time)}</div>
+            <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0].name} {sorted[0].kills}</div>
+          </div>
+          <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
+            {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
+          </div>
+          <div className="absolute bottom-6 left-6 font-display">
+            <div className="text-xs uppercase tracking-widest text-muted-foreground">Integrity</div>
+            <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
+            <div className="mt-2 text-xs text-muted-foreground">
+              {p.wallNormal ? "WALL-RUN" : p.grounded ? "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
+            </div>
+          </div>
+          <div className="absolute bottom-6 right-6 text-right font-display">
+            <div className="text-5xl">{p.reloadUntil ? "··" : p.ammo[p.weapon]}<span className="text-xl text-muted-foreground"> / {w.mag}</span></div>
+            <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
+            <div className="text-xs text-muted-foreground">1–3 swap · R reload · Tab scores</div>
+          </div>
+          {showBoard && <Board g={g} />}
+        </>
+      )}
+
+      {g.over && (
+        <Overlay>
+          <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0]} wins`}</h2>
+          <p className="text-muted-foreground">{g.over.reason}</p>
+          <Board g={g} inline />
+          <button className="btn-primary" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</button>
+        </Overlay>
+      )}
+
+      {screen === "paused" && !g.over && (
+        <Overlay>
+          <h2 className="font-display text-4xl uppercase">Paused</h2>
+          <button className="btn-primary" onClick={lock}>Resume</button>
+          <button className="btn-ghost" onClick={() => setScreen("menu")}>Quit to menu</button>
+        </Overlay>
+      )}
+
+      {screen === "menu" && (
+        <div className="absolute inset-0 flex bg-background/85 backdrop-blur-sm">
+          <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
+            <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
+            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.1 · offline vs bots</p>
+            {(["play", "loadout", "store", "settings"] as const).map((t) => (
+              <button key={t} onClick={() => setTab(t)}
+                className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
+            ))}
+          </div>
+          <div className="flex-1 overflow-auto p-10">
+            {tab === "play" && (
+              <div className="max-w-xl space-y-5">
+                <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
+                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 8 minutes. You vs {TUNING.BOT_COUNT} bots. Online lobbies come in a later build.</p>
+                <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+                  <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
+                  <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
+                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1–3</b> weapons · <b>R</b> reload</li>
+                  <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
+                </ul>
+                <button className="btn-primary text-2xl" onClick={startMatch}>Deploy</button>
+              </div>
+            )}
+            {tab === "loadout" && (
+              <div className="max-w-2xl space-y-3">
+                <h2 className="font-display text-3xl uppercase">Loadout</h2>
+                <p className="text-sm text-muted-foreground">Spawn weapon. All three are on 1–3 in match. Attachments arrive later.</p>
+                {WEAPONS.map((wp, i) => (
+                  <button key={wp.name} onClick={() => setLoadout(i)}
+                    className={`flex w-full items-center justify-between border px-4 py-3 text-left ${loadout === i ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
+                    <div><div className="font-display text-xl uppercase">{wp.name}</div><div className="text-xs text-muted-foreground">{wp.cls}</div></div>
+                    <div className="text-right text-xs text-muted-foreground">{wp.damage}{wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · {wp.rpm} rpm · {wp.mag} mag</div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {tab === "store" && <div className="grid h-full place-items-center text-muted-foreground font-display text-2xl uppercase">Store — coming later</div>}
+            {tab === "settings" && (
+              <div className="max-w-lg space-y-6">
+                <h2 className="font-display text-3xl uppercase">Settings</h2>
+                <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
+                <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
+                <Slider label="Crosshair size" min={2} max={20} step={1} value={settings.crossSize} onChange={(v) => setSettings({ ...settings, crossSize: v })} />
+                <Slider label="Crosshair gap" min={0} max={16} step={1} value={settings.crossGap} onChange={(v) => setSettings({ ...settings, crossGap: v })} />
+                <label className="flex items-center justify-between text-sm">Crosshair color
+                  <input type="color" value={settings.crossColor} onChange={(e) => setSettings({ ...settings, crossColor: e.target.value })} /></label>
+                <button className="btn-ghost" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Slider({ label, value, onChange, ...r }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void }) {
+  return (
+    <label className="block text-sm">
+      <div className="mb-1 flex justify-between"><span>{label}</span><span className="text-muted-foreground">{value}</span></div>
+      <input type="range" className="w-full accent-primary" value={value} {...r} onChange={(e) => onChange(Number(e.target.value))} />
+    </label>
+  );
+}
+
+function Overlay({ children }: { children: React.ReactNode }) {
+  return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-background/80 backdrop-blur-sm">{children}</div>;
+}
+
+function Board({ g, inline }: { g: Game; inline?: boolean }) {
+  const rows = [...g.fighters].sort((a, b) => b.kills - a.kills);
+  return (
+    <div className={`${inline ? "" : "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"} w-96 bg-card/90 p-4`}>
+      <div className="mb-2 grid grid-cols-[1fr_3rem_3rem] font-display text-xs uppercase text-muted-foreground"><span>Player</span><span>K</span><span>D</span></div>
+      {rows.map((f) => (
+        <div key={f.id} className={`grid grid-cols-[1fr_3rem_3rem] py-1 ${f.id === 0 ? "text-primary" : ""}`}><span>{f.name}</span><span>{f.kills}</span><span>{f.deaths}</span></div>
+      ))}
+    </div>
+  );
+}
