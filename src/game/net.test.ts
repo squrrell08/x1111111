@@ -23,7 +23,7 @@ describe("online map rotation", () => {
     const deliver = () => {
       const sent = transport.channel.send.mock.calls.filter(([message]) => message.event === "match").at(-1)?.[0];
       if (!sent) throw new Error("Missing match announcement");
-      transport.callbacks.match?.({ payload: sent.payload });
+      transport.callbacks['match']?.({ payload: sent.payload });
     };
     vi.advanceTimersByTime(50); deliver();
     expect(leader.match.status).toBe("live"); expect(follower.match.status).toBe("live");
