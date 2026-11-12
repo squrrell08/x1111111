@@ -33,4 +33,5 @@ use the editor.
 - Online play (`src/game/net.ts`) is client-authoritative over Cloud realtime: shooter decides hits, each client owns its deaths, lowest presence id runs the match clock; matchmaking goes only through `matchmake`/`room_heartbeat` RPCs (rooms table has no client access) — no game server exists on the platform.
 - Stance and melee rules stay in the pure simulation; broadcast stance with player snapshots so remote rendering and hitboxes agree.
 - Loadout eligibility and equipped-slot restrictions live in the pure simulation; input maps slot keys to weapon IDs so online snapshots retain stable weapon IDs.
+- Append weapons without reordering IDs; projectile travel, swept collisions and cover-aware splash stay in the pure simulation and use existing shooter-owned hit events online.
 - Strip editor DOM source attributes from the game scene's transformed module; Three.js rejects dashed DOM attributes on its objects.
