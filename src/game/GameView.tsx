@@ -83,7 +83,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const cam = camera as THREE.PerspectiveCamera;
     const fov = aimingFov(p, mouse.aim, settings.fov);
     if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    gl.domElement.dataset.aimFov = String(fov);
+    gl.domElement.dataset['aimFov'] = String(fov);
     eyeHeight.current += ((p.sliding ? TUNING.SLIDE_EYE : TUNING.EYE) - eyeHeight.current) * (1 - Math.exp(-18 * dt));
     cam.position.set(p.pos.x, p.pos.y + eyeHeight.current, p.pos.z);
     const targetTilt = p.wallNormal ? (() => {
