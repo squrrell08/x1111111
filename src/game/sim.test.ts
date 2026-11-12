@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRemoteHit, createGame, step, stepFighter, TUNING, upsertRemote, WEAPONS, normalizeLoadout, spawn, weaponForSlot, type Input } from "./sim";
+import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, spawn, weaponForSlot, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
 describe("three-slot loadout", () => {
   it("equips exactly one primary, one secondary, and melee in practice and online", () => {
@@ -55,6 +55,71 @@ function arena() {
   p.pos = { x: 0, y: 0.0001, z: 0 }; p.yaw = 0; p.pitch = 0; p.grounded = true;
   return { g, p };
 }
+
+describe("expanded arsenal", () => {
+  it("adds multiple primary and secondary choices with the rocket launcher exclusively secondary", () => {
+    expect(SLOT_WEAPONS.primary).toEqual([0, 2, 4, 5, 6]);
+    expect(SLOT_WEAPONS.secondary).toEqual([1, 7, 8, 9]);
+    expect(WEAPONS[9]?.cls).toBe("Rocket launcher");
+    expect(normalizeLoadout({ primary: 9, secondary: 9, melee: 3 })).toEqual({ primary: 0, secondary: 9, melee: 3 });
+  });
+  it("every added gun equips, fires and consumes its own ammunition", () => {
+    for (const id of [4, 5, 6, 7, 8, 9]) {
+      const { g, p } = arena();
+      if (SLOT_WEAPONS.primary.includes(id)) p.loadout.primary = id; else p.loadout.secondary = id;
+      stepFighter(g, p, { ...idle, weapon: id }, 0.016);
+      g.time = 1;
+      stepFighter(g, p, { ...idle, fire: true }, 0.016);
+      expect(p.weapon).toBe(id); expect(p.ammo[id]).toBe((WEAPONS[id]?.mag ?? 0) - 1);
+      expect(id === 9 ? g.rockets.length : g.tracers.length).toBe(1);
+    }
+  });
+});
+
+function launchArena() {
+  const result = arena();
+  result.p.loadout.secondary = 9; result.p.weapon = 9;
+  return result;
+}
+const target = (id: string, x: number, z: number) => ({ id, n: id, x, y: 0, z, yaw: 0, pitch: 0, alive: true, k: 0, d: 0, w: 0 });
+describe("rocket launcher", () => {
+  it("travels before impact, kills on a direct hit and damages nearby opponents online", () => {
+    const { g, p } = launchArena();
+    upsertRemote(g, target("direct", 0, -10)); upsertRemote(g, target("splash", 2, -10)); upsertRemote(g, target("outside", 6, -10));
+    stepFighter(g, p, { ...idle, fire: true }, 0.016);
+    stepRockets(g, 0.1); expect(g.outbox).toHaveLength(0); expect(g.rockets[0]?.pos.z).toBeCloseTo(-3.2);
+    stepRockets(g, 0.3);
+    expect(g.rockets).toHaveLength(0); expect(g.explosions).toHaveLength(1);
+    expect(g.outbox).toContainEqual({ type: "hit", target: "direct", dmg: 120 });
+    const splash = g.outbox.find((e) => e.type === "hit" && e.target === "splash");
+    expect(splash?.type === "hit" ? splash.dmg : 0).toBeGreaterThan(0);
+    expect(g.outbox.some((e) => e.type === "hit" && e.target === "outside")).toBe(false);
+  });
+  it("collides with thin walls and does not splash through cover", () => {
+    const { g, p } = launchArena();
+    g.boxes.push({ min: { x: -3, y: 0, z: -5.1 }, max: { x: 3, y: 4, z: -5 }, kind: "wall" });
+    upsertRemote(g, target("behind", 0, -6)); upsertRemote(g, target("front", 1, -4));
+    stepFighter(g, p, { ...idle, fire: true }, 0.016); stepRockets(g, 1);
+    expect(g.rockets).toHaveLength(0);
+    expect(g.outbox.some((e) => e.type === "hit" && e.target === "behind")).toBe(false);
+    expect(g.outbox.some((e) => e.type === "hit" && e.target === "front")).toBe(true);
+  });
+  it("can hurt its shooter without awarding a suicide kill", () => {
+    const { g, p } = launchArena();
+    g.mode = "bots"; p.hp = 10;
+    g.boxes.push({ min: { x: -3, y: 0, z: -1.1 }, max: { x: 3, y: 4, z: -1 }, kind: "wall" });
+    stepFighter(g, p, { ...idle, fire: true }, 0.016); stepRockets(g, 0.1);
+    expect(p.alive).toBe(false); expect(p.deaths).toBe(1); expect(p.kills).toBe(0);
+  });
+  it("holds one rocket, requires reload and cannot fire by holding the trigger", () => {
+    const { g, p } = launchArena();
+    stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(p.ammo[9]).toBe(0);
+    g.time = 2; stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(g.rockets).toHaveLength(1);
+    stepFighter(g, p, { ...idle, reload: true }, 0.016); expect(p.reloadUntil).toBeCloseTo(4.4);
+    g.time = 4.5; stepFighter(g, p, idle, 0.016); expect(p.ammo[9]).toBe(1);
+    stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(g.rockets).toHaveLength(2);
+  });
+});
 
 describe("knife", () => {
   it("kills a full-health target with one body hit even near maximum reach", () => {
