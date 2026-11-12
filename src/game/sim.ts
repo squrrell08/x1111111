@@ -128,7 +128,7 @@ export function spawn(g: Game, f: Fighter) {
   }
   f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
   f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
-  f.yaw = Math.atan2(-best.x, -best.z) + Math.PI; // face map center
+  f.yaw = Math.atan2(best.x, best.z); // face map center
 }
 
 function overlaps(p: Vec3, bx: Box) {
