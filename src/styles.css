@@ -78,6 +78,8 @@
   --weapon-metal: #727d87;
   --weapon-grip: #242b30;
   --weapon-field: #657660;
+  --weapon-accent: #b88b41;
+  --weapon-base: #ffffff;
   --radius: 0;
   --background: oklch(0.2 0.01 250);
   --foreground: oklch(0.94 0.01 90);
