@@ -36,17 +36,24 @@ export const TUNING = {
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
   spread: number; pellets: number; auto: boolean; range: number; melee?: boolean;
+  rocket?: { speed: number; radius: number };
 };
 export const WEAPONS: Weapon[] = [
   { name: "Aster-16", cls: "Assault rifle", damage: 24, rpm: 650, mag: 30, reload: 1.4, spread: 0.012, pellets: 1, auto: true, range: 120 },
   { name: "Pulse-9", cls: "SMG", damage: 16, rpm: 950, mag: 36, reload: 1.1, spread: 0.028, pellets: 1, auto: true, range: 60 },
   { name: "Breaker-12", cls: "Shotgun", damage: 14, rpm: 90, mag: 6, reload: 1.8, spread: 0.07, pellets: 9, auto: false, range: 30 },
   { name: "Knife", cls: "Melee", damage: 100, rpm: 100, mag: 0, reload: 0, spread: 0, pellets: 1, auto: false, range: 2.4, melee: true },
+  { name: "Vantage-7", cls: "Marksman rifle", damage: 55, rpm: 240, mag: 12, reload: 1.7, spread: 0.003, pellets: 1, auto: false, range: 160 },
+  { name: "Longshot-50", cls: "Sniper rifle", damage: 90, rpm: 50, mag: 5, reload: 2.2, spread: 0.001, pellets: 1, auto: false, range: 200 },
+  { name: "Bastion-60", cls: "LMG", damage: 22, rpm: 720, mag: 60, reload: 2.8, spread: 0.022, pellets: 1, auto: true, range: 100 },
+  { name: "Kestrel-9", cls: "Pistol", damage: 28, rpm: 420, mag: 15, reload: 0.9, spread: 0.01, pellets: 1, auto: false, range: 70 },
+  { name: "Iron-6", cls: "Revolver", damage: 60, rpm: 160, mag: 6, reload: 1.8, spread: 0.006, pellets: 1, auto: false, range: 90 },
+  { name: "Rupture-RL", cls: "Rocket launcher", damage: 120, rpm: 40, mag: 1, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 120, rocket: { speed: 32, radius: 5 } },
 ];
 
 export type Loadout = { primary: number; secondary: number; melee: number };
 export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
-export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2], secondary: [1], melee: [3] };
+export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6], secondary: [1, 7, 8, 9], melee: [3] };
 export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
 export function normalizeLoadout(value: unknown): Loadout {
   const candidate = value && typeof value === "object" ? value as Partial<Loadout> : {};
@@ -107,8 +114,11 @@ export type Fighter = {
 };
 
 export type Hit = { t: number; from: Vec3; to: Vec3; byPlayer: boolean };
+export type Rocket = { pos: Vec3; dir: Vec3; by: Fighter; weapon: number; remaining: number };
+export type Explosion = { t: number; pos: Vec3; radius: number };
 export type Game = {
   time: number; boxes: Box[]; fighters: Fighter[]; tracers: Hit[];
+  rockets: Rocket[]; explosions: Explosion[];
   feed: { t: number; text: string }[]; over: null | { winners: string[]; reason: string };
   hitMarkerAt: number; damageAt: number; spawns: Vec3[];
   mode: "bots" | "online";
@@ -138,7 +148,7 @@ function newFighter(id: number, name: string): Fighter {
 
 export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT): Game {
   const g: Game = {
-    time: 0, boxes: buildStackyard(), fighters: [], tracers: [], feed: [], over: null,
+    time: 0, boxes: buildStackyard(), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
     hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS, mode, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
@@ -366,6 +376,10 @@ export function rayWorld(g: Game, o: Vec3, d: Vec3, max: number) {
 
 function fire(g: Game, f: Fighter, w: Weapon) {
   const o = eye(f), base = aimDir(f);
+  if (w.rocket) {
+    g.rockets.push({ pos: { ...o }, dir: base, by: f, weapon: f.weapon, remaining: w.range });
+    return;
+  }
   const moving = Math.hypot(f.vel.x, f.vel.z) > 1 || !f.grounded;
   const spread = w.spread * (f.id === 0 ? 1 : 2.2) * (moving ? 1.25 : 1);
   for (let p = 0; p < w.pellets; p++) {
@@ -387,7 +401,7 @@ function fire(g: Game, f: Fighter, w: Weapon) {
   }
 }
 
-function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
+function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.weapon) {
   if (!target.alive) return;
   if (target.remote) {
     if (by.id === 0 && target.netId) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId, dmg: Math.round(amt) }); }
@@ -396,18 +410,19 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
   target.hp -= amt;
   if (by.id === 0) g.hitMarkerAt = g.time;
   if (target.id === 0) g.damageAt = g.time;
-  if (target.hp <= 0) killFighter(g, target, by);
+  if (target.hp <= 0) killFighter(g, target, target === by ? null : by, weapon);
 }
 
-function killFighter(g: Game, f: Fighter, by: Fighter | null) {
+function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapon ?? 0) {
+  const weaponName = WEAPONS[weapon]?.name ?? "";
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this
-    g.outbox.push({ type: "death", killer: by?.netId ?? null, weapon: by ? WEAPONS[by.weapon]!.name : "" });
-    g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon]!.name})` : `${f.name} fell` });
+    g.outbox.push({ type: "death", killer: by?.netId ?? null, weapon: by ? weaponName : "" });
+    g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${weaponName})` : `${f.name} fell` });
     return;
   }
-  if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon]!.name})` }); }
+  if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})` }); }
   else g.feed.push({ t: g.time, text: `${f.name} fell` });
   if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
 }
@@ -455,6 +470,40 @@ function botInput(g: Game, f: Fighter): Input {
   return inp;
 }
 
+/** Swept projectile collision prevents fast rockets from passing through thin cover. */
+export function stepRockets(g: Game, dt: number) {
+  g.rockets = g.rockets.filter((r) => {
+    const w = WEAPONS[r.weapon];
+    if (!w?.rocket) return false;
+    const travel = Math.min(r.remaining, w.rocket.speed * dt);
+    let distance = rayWorld(g, r.pos, r.dir, travel);
+    let direct: Fighter | null = null;
+    for (const f of g.fighters) {
+      if (f === r.by || !f.alive) continue;
+      const h = rayBox(r.pos, r.dir, { x: f.pos.x - TUNING.RADIUS, y: f.pos.y, z: f.pos.z - TUNING.RADIUS }, { x: f.pos.x + TUNING.RADIUS, y: f.pos.y + fighterHeight(f), z: f.pos.z + TUNING.RADIUS });
+      if (h < distance) { distance = h; direct = f; }
+    }
+    // Keep the blast just outside the struck surface so cover checks start in open space.
+    const advance = Math.max(0, distance - (distance < travel ? 0.01 : 0));
+    r.pos = { x: r.pos.x + r.dir.x * advance, y: r.pos.y + r.dir.y * advance, z: r.pos.z + r.dir.z * advance };
+    r.remaining -= travel;
+    if (distance >= travel && r.remaining > 0) return true;
+    g.explosions.push({ t: g.time, pos: { ...r.pos }, radius: w.rocket.radius });
+    for (const f of g.fighters) {
+      if (!f.alive) continue;
+      const center = { x: f.pos.x, y: f.pos.y + fighterHeight(f) / 2, z: f.pos.z };
+      const delta = { x: center.x - r.pos.x, y: center.y - r.pos.y, z: center.z - r.pos.z };
+      const d = Math.hypot(delta.x, delta.y, delta.z);
+      if (f !== direct && d >= w.rocket.radius) continue;
+      if (f !== direct && d > 0.001 && rayWorld(g, r.pos, { x: delta.x / d, y: delta.y / d, z: delta.z / d }, d) < d - 0.01) continue;
+      const amount = f === direct ? w.damage : w.damage * (1 - d / w.rocket.radius);
+      damage(g, f, r.by, amount, r.weapon);
+    }
+    return false;
+  });
+  g.explosions = g.explosions.filter((e) => g.time - e.t < 0.35);
+}
+
 export function step(g: Game, playerInput: Input, dt: number) {
   if (g.over) return;
   g.time += dt;
@@ -464,6 +513,7 @@ export function step(g: Game, playerInput: Input, dt: number) {
     stepFighter(g, f, f.id === 0 ? playerInput : botInput(g, f), dt);
     if (g.over) return;
   }
+  stepRockets(g, dt);
   g.tracers = g.tracers.filter((t) => g.time - t.t < 0.08);
   g.feed = g.feed.filter((x) => g.time - x.t < 5);
   if (g.mode === "bots" && g.time >= TUNING.MATCH_TIME) endMatch(g, "Time limit");

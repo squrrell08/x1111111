@@ -2,4 +2,6 @@
 - [x] Add sliding with momentum carry and visible stance.
 - [x] Equip exactly one primary, one secondary, and melee; persist selection and restrict switching in practice and online.
 - [x] Test slot restrictions and verify saved selection, practice switching, and online lobby equipment.
+- [ ] Add more primary and secondary weapons, including a projectile rocket launcher with splash damage.
+- [ ] Test the expanded roster and rocket combat; verify selection and firing in game.
 - [x] Test combat and movement rules; verify loadout, sliding, slide-jumping, knife swings, and weapon switching in practice. Two-player online combat remains unverified.
