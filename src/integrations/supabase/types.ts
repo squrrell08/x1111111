@@ -14,13 +14,40 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      rooms: {
+        Row: {
+          code: string
+          created_at: string
+          is_public: boolean
+          players: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          is_public?: boolean
+          players?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          is_public?: boolean
+          players?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      matchmake: { Args: never; Returns: string }
+      room_heartbeat: {
+        Args: { _code: string; _players: number }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
