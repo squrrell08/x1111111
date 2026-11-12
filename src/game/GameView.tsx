@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { createGame, step, WEAPONS, TUNING, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
+import { Button } from "@/components/ui/button";
 
 type Settings = { fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number };
 const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4 };
@@ -58,6 +59,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const gun = useRef<THREE.Group>(null);
   const ready = useRef(false);
   const tilt = useRef(0);
+  const eyeHeight = useRef(TUNING.EYE);
 
   useFrame((_, rawDt) => {
     const g = game.current;
@@ -68,16 +70,18 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
     mouse.dx = mouse.dy = 0;
     const k = (c: string) => (keys.has(c) ? 1 : 0);
-    const num = ["Digit1", "Digit2", "Digit3"].findIndex((c) => keys.has(c));
+    const num = ["Digit1", "Digit2", "Digit3", "Digit4"].findIndex((c) => keys.has(c));
     const inp: Input = {
       fwd: k("KeyW") - k("KeyS"), right: k("KeyD") - k("KeyA"), jump: keys.has("Space"),
       fire: mouse.down, reload: keys.has("KeyR"), weapon: num >= 0 ? num : null,
+      slide: keys.has("ControlLeft") || keys.has("ControlRight"),
     };
     step(g, inp, dt);
 
     const cam = camera as THREE.PerspectiveCamera;
     if (cam.fov !== settings.fov) { cam.fov = settings.fov; cam.updateProjectionMatrix(); }
-    cam.position.set(p.pos.x, p.pos.y + TUNING.EYE, p.pos.z);
+    eyeHeight.current += ((p.sliding ? TUNING.SLIDE_EYE : TUNING.EYE) - eyeHeight.current) * (1 - Math.exp(-18 * dt));
+    cam.position.set(p.pos.x, p.pos.y + eyeHeight.current, p.pos.z);
     const targetTilt = p.wallNormal ? (() => {
       const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw); // camera right
       return -(p.wallNormal.x * rx + p.wallNormal.z * rz) * 0.18;
@@ -94,6 +98,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       }
       const m = bots.current[i]; if (!m) return;
       m.visible = f.alive; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
+      m.scale.y = f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1;
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -106,7 +111,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const kick = Math.max(0, p.nextShot - g.time) * 2;
       const bob = Math.sin(g.time * 12) * 0.015 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9) * (p.grounded ? 1 : 0);
       const reloadDip = p.reloadUntil ? 0.25 : 0;
-      gun.current.children[0]!.position.set(0.28, -0.26 - bob - reloadDip, -0.55 + kick * 0.2);
+      const held = gun.current.children[0];
+      const melee = WEAPONS[p.weapon]?.melee;
+      const swing = melee ? Math.sin(Math.min(1, Math.max(0, (p.nextShot - g.time) / 0.6)) * Math.PI) : 0;
+      if (held) {
+        held.position.set(0.28 - swing * 0.12, -0.26 - bob - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
+        held.rotation.z = melee ? -swing * 0.5 : 0;
+      }
       gun.current.visible = p.alive;
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
@@ -150,6 +161,20 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       ))}
       <group ref={gun}>
         <group>
+          {w.melee ? <>
+            <mesh position={[0, 0, -0.24]} rotation={[Math.PI / 2, 0, 0]}>
+              <coneGeometry args={[0.065, 0.4, 4]} />
+              <meshStandardMaterial metalness={0.85} roughness={0.25} />
+            </mesh>
+            <mesh position={[0, 0, -0.02]}>
+              <boxGeometry args={[0.18, 0.035, 0.04]} />
+              <meshStandardMaterial metalness={0.7} roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0, 0.08]}>
+              <boxGeometry args={[0.065, 0.07, 0.18]} />
+              <meshStandardMaterial color={CONTAINER_COLORS[4] ?? CONTAINER_COLORS[0] ?? "gray"} roughness={0.8} />
+            </mesh>
+          </> : <>
           <mesh position={[0, 0, -gunLen / 2]}>
             <boxGeometry args={[0.08, 0.1, gunLen]} />
             <meshStandardMaterial color="#2a2d31" metalness={0.6} roughness={0.4} />
@@ -158,6 +183,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
             <boxGeometry args={[0.06, 0.16, 0.08]} />
             <meshStandardMaterial color="#d9a21b" />
           </mesh>
+          </>}
         </group>
       </group>
     </>
@@ -228,7 +254,7 @@ export default function GameView() {
   useEffect(() => { localStorage.setItem("gamma-settings", JSON.stringify(settings)); }, [settings]);
 
   useEffect(() => {
-    const kd = (e: KeyboardEvent) => { keys.add(e.code); if (e.code === "Tab") { e.preventDefault(); setShowBoard(true); } if (e.code === "Space") e.preventDefault(); };
+    const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; keys.add(e.code); if (e.code === "Tab") { e.preventDefault(); setShowBoard(true); } if (e.code === "Space" || e.code.startsWith("Control")) e.preventDefault(); };
     const ku = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") setShowBoard(false); };
     const mm = (e: MouseEvent) => { if (document.pointerLockElement) { mouse.dx += e.movementX; mouse.dy += e.movementY; } };
     const md = (e: MouseEvent) => { if (e.button === 0 && document.pointerLockElement) mouse.down = true; };
@@ -298,13 +324,13 @@ export default function GameView() {
             <div className="text-xs uppercase tracking-widest text-muted-foreground">Integrity</div>
             <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
             <div className="mt-2 text-xs text-muted-foreground">
-              {p.wallNormal ? "WALL-RUN" : p.grounded ? "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
+              {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
             </div>
           </div>
           <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></div>
+            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></>}</div>
             <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
-            <div className="text-xs text-muted-foreground">1–3 swap · R reload · Tab scores</div>
+            <div className="text-xs text-muted-foreground">1–4 swap · {w.melee ? "LMB strike" : "R reload"} · Ctrl slide</div>
           </div>
           {showBoard && <Board g={g} />}
         </>
@@ -353,7 +379,8 @@ export default function GameView() {
                 <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
-                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1–3</b> weapons · <b>R</b> reload</li>
+                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1–4</b> weapons · <b>R</b> reload</li>
+                  <li><b>Ctrl</b> slide</li><li><b>4 · Mouse</b> knife strike</li>
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
                 <label className="block text-sm">Callsign
@@ -377,13 +404,12 @@ export default function GameView() {
             {tab === "loadout" && (
               <div className="max-w-2xl space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
-                <p className="text-sm text-muted-foreground">Spawn weapon. All three are on 1–3 in match. Attachments arrive later.</p>
                 {WEAPONS.map((wp, i) => (
-                  <button key={wp.name} onClick={() => setLoadout(i)}
-                    className={`flex w-full items-center justify-between border px-4 py-3 text-left ${loadout === i ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
+                  <Button variant="ghost" key={wp.name} onClick={() => setLoadout(i)} aria-pressed={loadout === i}
+                    className={`flex h-auto min-h-20 w-full items-center justify-between gap-3 whitespace-normal rounded-none border px-4 py-3 text-left ${loadout === i ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
                     <div><div className="font-display text-xl uppercase">{wp.name}</div><div className="text-xs text-muted-foreground">{wp.cls}</div></div>
-                    <div className="text-right text-xs text-muted-foreground">{wp.damage}{wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · {wp.rpm} rpm · {wp.mag} mag</div>
-                  </button>
+                    <div className="text-right text-xs text-muted-foreground">{wp.melee ? "One-hit kill · 2.4 m" : <>{wp.damage}{wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · {wp.rpm} rpm · {wp.mag} mag</>}</div>
+                  </Button>
                 ))}
               </div>
             )}

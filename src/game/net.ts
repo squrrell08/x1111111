@@ -157,7 +157,7 @@ export class NetSession {
       const me = g.fighters[0]!, q = (v: number) => Math.round(v * 100) / 100;
       this.send("state", {
         id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
-        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon,
+        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding,
       });
     }
     if (this.isPublic && this.isCoordinator && now - this.lastBeat > 5000) {

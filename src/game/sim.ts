@@ -20,6 +20,13 @@ export const TUNING = {
   HEIGHT: 1.8,
   EYE: 1.6,
   MAX_SPEED: 22,
+  SLIDE_MIN_SPEED: 6,
+  SLIDE_BOOST: 1.25,
+  SLIDE_DURATION: 1.1,
+  SLIDE_DRAG: 0.65,
+  SLIDE_HEIGHT: 1,
+  SLIDE_EYE: 0.8,
+  MOMENTUM_DRAG: 0.9,
   KILLS_TO_WIN: 20,
   MATCH_TIME: 8 * 60,
   RESPAWN_TIME: 2,
@@ -28,12 +35,13 @@ export const TUNING = {
 
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
-  spread: number; pellets: number; auto: boolean; range: number;
+  spread: number; pellets: number; auto: boolean; range: number; melee?: boolean;
 };
 export const WEAPONS: Weapon[] = [
   { name: "Aster-16", cls: "Assault rifle", damage: 24, rpm: 650, mag: 30, reload: 1.4, spread: 0.012, pellets: 1, auto: true, range: 120 },
   { name: "Pulse-9", cls: "SMG", damage: 16, rpm: 950, mag: 36, reload: 1.1, spread: 0.028, pellets: 1, auto: true, range: 60 },
   { name: "Breaker-12", cls: "Shotgun", damage: 14, rpm: 90, mag: 6, reload: 1.8, spread: 0.07, pellets: 9, auto: false, range: 30 },
+  { name: "Knife", cls: "Melee", damage: 100, rpm: 100, mag: 0, reload: 0, spread: 0, pellets: 1, auto: false, range: 2.4, melee: true },
 ];
 
 const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, kind: Box["kind"]): Box => ({
@@ -65,12 +73,13 @@ export function buildStackyard(): Box[] {
   return m;
 }
 
-export type Input = { fwd: number; right: number; jump: boolean; fire: boolean; reload: boolean; weapon: number | null };
+export type Input = { fwd: number; right: number; jump: boolean; slide?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
   id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
   hp: number; alive: boolean; respawnAt: number; kills: number; deaths: number;
   grounded: boolean; jumpsLeft: number; jumpHeld: boolean;
+  sliding: boolean; slideHeld: boolean; slideUntil: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   // bot brain
@@ -104,6 +113,7 @@ function newFighter(id: number, name: string): Fighter {
   return {
     id, name, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0,
     hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
+    sliding: false, slideHeld: false, slideUntil: 0,
     wallNormal: null, wallTime: 0, weapon: 0, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
   };
 }
@@ -124,7 +134,7 @@ export function createGame(mode: Game["mode"] = "bots", name = "You"): Game {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -133,6 +143,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   if (!f.alive && s.alive) f.pos = { x: s.x, y: s.y, z: s.z }; // respawn: snap
   f.name = s.n; f.target = { x: s.x, y: s.y, z: s.z }; f.yaw = s.yaw; f.pitch = s.pitch;
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
+  f.sliding = s.sliding === true;
 }
 
 export function removeRemote(g: Game, netId: string) {
@@ -169,13 +180,16 @@ export function spawn(g: Game, f: Fighter) {
   }
   f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
   f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
+  f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
 
-function overlaps(p: Vec3, bx: Box) {
+export function fighterHeight(f: Fighter) { return f.sliding ? TUNING.SLIDE_HEIGHT : TUNING.HEIGHT; }
+
+function overlaps(p: Vec3, bx: Box, height = TUNING.HEIGHT) {
   const r = TUNING.RADIUS;
   return p.x + r > bx.min.x && p.x - r < bx.max.x && p.z + r > bx.min.z && p.z - r < bx.max.z &&
-    p.y + TUNING.HEIGHT > bx.min.y && p.y < bx.max.y;
+    p.y + height > bx.min.y && p.y < bx.max.y;
 }
 
 /** Moves along one axis and resolves collisions. Returns collision normal sign (0 if none). */
@@ -183,14 +197,14 @@ function moveAxis(g: Game, f: Fighter, axis: "x" | "y" | "z", d: number): number
   f.pos[axis] += d;
   let hit = 0;
   for (const bx of g.boxes) {
-    if (!overlaps(f.pos, bx)) continue;
+    if (!overlaps(f.pos, bx, fighterHeight(f))) continue;
     // step-up for small ledges when moving horizontally
     if (axis !== "y" && bx.max.y - f.pos.y <= 0.45 && f.grounded) {
       const old = f.pos.y; f.pos.y = bx.max.y;
-      if (g.boxes.some((o) => overlaps(f.pos, o))) f.pos.y = old; else continue;
+      if (g.boxes.some((o) => overlaps(f.pos, o, fighterHeight(f)))) f.pos.y = old; else continue;
     }
     const r = axis === "y" ? 0 : TUNING.RADIUS;
-    if (d > 0) { f.pos[axis] = bx.min[axis] - (axis === "y" ? TUNING.HEIGHT : r) - 1e-4; hit = -1; }
+    if (d > 0) { f.pos[axis] = bx.min[axis] - (axis === "y" ? fighterHeight(f) : r) - 1e-4; hit = -1; }
     else { f.pos[axis] = bx.max[axis] + r + 1e-4; hit = 1; }
   }
   return hit;
@@ -205,11 +219,23 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
 
   const hs = Math.hypot(f.vel.x, f.vel.z);
-  if (f.grounded) {
+  const slidePressed = !!inp.slide && !f.slideHeld;
+  f.slideHeld = !!inp.slide;
+  const canStand = () => !g.boxes.some((bx) => overlaps(f.pos, bx));
+  if (f.sliding && (!inp.slide || g.time >= f.slideUntil || !f.grounded) && canStand()) f.sliding = false;
+  if (slidePressed && !f.sliding && f.grounded && hs >= T.SLIDE_MIN_SPEED) {
+    f.sliding = true; f.slideUntil = g.time + T.SLIDE_DURATION;
+    const boost = Math.min(T.SLIDE_BOOST, T.MAX_SPEED / hs);
+    f.vel.x *= boost; f.vel.z *= boost;
+  }
+  if (f.sliding && f.grounded) {
+    const drag = Math.exp(-T.SLIDE_DRAG * dt);
+    f.vel.x *= drag; f.vel.z *= drag;
+  } else if (f.grounded) {
     const tx = wx * T.WALK_SPEED, tz = wz * T.WALK_SPEED;
-    if (hs > T.WALK_SPEED + 0.5 && wl > 0) {
-      // keep momentum from wall runs, bleed slowly
-      const k = Math.exp(-2.5 * dt); f.vel.x = f.vel.x * k + tx * (1 - k); f.vel.z = f.vel.z * k + tz * (1 - k);
+    if (hs > T.WALK_SPEED + 0.5) {
+      // Carry slide and wall-run momentum, including after releasing movement.
+      const k = Math.exp(-T.MOMENTUM_DRAG * dt); f.vel.x = f.vel.x * k + tx * (1 - k); f.vel.z = f.vel.z * k + tz * (1 - k);
     } else {
       const k = 1 - Math.exp(-T.GROUND_DRAG * dt);
       f.vel.x += (tx - f.vel.x) * k; f.vel.z += (tz - f.vel.z) * k;
@@ -223,7 +249,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   // jumping
   const pressed = inp.jump && !f.jumpHeld; f.jumpHeld = inp.jump;
   if (pressed) {
-    if (f.grounded) { f.vel.y = T.JUMP_V; f.grounded = false; }
+    if (f.grounded && (!f.sliding || canStand())) { f.sliding = false; f.vel.y = T.JUMP_V; f.grounded = false; }
     else if (f.wallNormal) {
       const n = f.wallNormal;
       f.vel.x = f.vel.x * T.WALLRUN_BOOST + n.x * T.WALLJUMP_OUT; f.vel.z = f.vel.z * T.WALLRUN_BOOST + n.z * T.WALLJUMP_OUT;
@@ -275,7 +301,14 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.pos.y < -20) killFighter(g, f, null);
 
   // weapons
-  const w = WEAPONS[f.weapon]!;
+  const w = WEAPONS[f.weapon];
+  if (!w) return;
+  if (w.melee) {
+    const swing = inp.fire && !f.triggerHeld;
+    f.triggerHeld = inp.fire;
+    if (swing && g.time >= f.nextShot) { f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); }
+    return;
+  }
   if (f.reloadUntil && g.time >= f.reloadUntil) { f.ammo[f.weapon] = w.mag; f.reloadUntil = 0; }
   if (inp.reload && !f.reloadUntil && f.ammo[f.weapon]! < w.mag) f.reloadUntil = g.time + w.reload;
   const canFire = inp.fire && (w.auto || !f.triggerHeld);
@@ -286,7 +319,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   }
 }
 
-export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + TUNING.EYE, z: f.pos.z }; }
+export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + (f.sliding ? TUNING.SLIDE_EYE : TUNING.EYE), z: f.pos.z }; }
 export function aimDir(f: Fighter): Vec3 {
   const cp = Math.cos(f.pitch);
   return { x: -Math.sin(f.yaw) * cp, y: Math.sin(f.pitch), z: -Math.cos(f.yaw) * cp };
@@ -321,14 +354,14 @@ function fire(g: Game, f: Fighter, w: Weapon) {
     for (const e of g.fighters) {
       if (e === f || !e.alive) continue;
       const r = TUNING.RADIUS;
-      const h = rayBox(o, d, { x: e.pos.x - r, y: e.pos.y, z: e.pos.z - r }, { x: e.pos.x + r, y: e.pos.y + TUNING.HEIGHT, z: e.pos.z + r });
+      const h = rayBox(o, d, { x: e.pos.x - r, y: e.pos.y, z: e.pos.z - r }, { x: e.pos.x + r, y: e.pos.y + fighterHeight(e), z: e.pos.z + r });
       if (h < t) { t = h; target = e; head = o.y + d.y * h > e.pos.y + 1.45; }
     }
     const to = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
-    if (p === 0) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
+    if (p === 0 && !w.melee) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
     if (target) {
       const falloff = t > w.range * 0.5 ? 0.7 : 1;
-      damage(g, target, f, w.damage * falloff * (head ? 1.5 : 1));
+      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? 1.5 : 1));
     }
   }
 }
@@ -336,7 +369,7 @@ function fire(g: Game, f: Fighter, w: Weapon) {
 function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
   if (!target.alive) return;
   if (target.remote) {
-    if (by.id === 0) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId!, dmg: Math.round(amt) }); }
+    if (by.id === 0 && target.netId) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId, dmg: Math.round(amt) }); }
     return;
   }
   target.hp -= amt;
