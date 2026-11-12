@@ -380,10 +380,10 @@ describe("sprinting", () => {
   it("sprints forward at 14 m/s, stacks Stim to 18.9 m/s, and returns to walking on release", () => {
     for (const mode of ["bots", "online"] as const) {
       const { g, p } = arena(); g.mode = mode;
-      stepFighter(g, p, { ...idle, fwd: 1, sprint: true }, 1);
+      for (let i = 0; i < 20; i++) stepFighter(g, p, { ...idle, fwd: 1, sprint: true }, 0.05);
       expect(p.sprinting).toBe(true); expect(Math.abs(p.vel.z)).toBeCloseTo(14, 1);
       equipGadget(p, "stim"); p.grounded = true; p.vel.z = 0;
-      stepFighter(g, p, { ...idle, fwd: 1, sprint: true, gadget: true }, 1);
+      for (let i = 0; i < 20; i++) stepFighter(g, p, { ...idle, fwd: 1, sprint: true, gadget: true }, 0.05);
       expect(Math.abs(p.vel.z)).toBeCloseTo(18.9, 1); expect(p.stimReadyAt).toBe(15);
       equipGadget(p, "none");
       for (let i = 0; i < 100; i++) stepFighter(g, p, { ...idle, fwd: 1 }, 0.05);
