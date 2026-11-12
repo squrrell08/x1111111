@@ -188,7 +188,6 @@ export default function GameView() {
     if (room) setJoinCode(room.toUpperCase().slice(0, 8));
     return () => net.current?.close();
   }, []);
-  useEffect(() => { localStorage.setItem("gamma-name", name); }, [name]);
 
   const setRoomInUrl = (code: string | null) => {
     const u = new URL(window.location.href);
@@ -358,7 +357,7 @@ export default function GameView() {
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
                 <label className="block text-sm">Callsign
-                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2" maxLength={16} value={name} onChange={(e) => setName(e.target.value)} /></label>
+                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2" maxLength={16} value={name} onChange={(e) => { setName(e.target.value); localStorage.setItem("gamma-name", e.target.value); }} /></label>
                 <div className="space-y-3 border border-border p-4">
                   <div className="font-display text-lg uppercase">Online · up to {MAX_PLAYERS} players</div>
                   <div className="flex flex-wrap gap-2">
