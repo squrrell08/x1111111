@@ -175,7 +175,12 @@ export function buildFoundry(): Box[] {
   const m: Box[] = [b(-30, -1, -30, 30, 0, 30, "floor")];
   m.push(b(-31, 0, -31, 31, 12, -30, "wall"), b(-31, 0, 30, 31, 12, 31, "wall"),
     b(-31, 0, -30, -30, 12, 30, "wall"), b(30, 0, -30, 31, 12, 30, "wall"));
-  m.push(b(-26, 3.6, -24, -8, 4, 24, "bridge"), b(8, 3.6, -24, 26, 4, 24, "bridge"));
+  // Open stairwells prevent the deck underside blocking ascent.
+  for (const x of [-16, 16]) {
+    const left = x < 0 ? -26 : 8, right = x < 0 ? -8 : 26;
+    m.push(b(left, 3.6, -24, right, 4, -4), b(left, 3.6, 4, right, 4, 24),
+      b(left, 3.6, -4, x - 2, 4, 4), b(x + 2, 3.6, -4, right, 4, 4));
+  }
   for (const z of [-16, 16]) m.push(b(-8, 3.6, z - 2, 8, 4, z + 2, "bridge"));
   for (const x of [-16, 16]) for (let i = 0; i < 10; i++)
     m.push(b(x - 2, 0, -4 + i * 0.8, x + 2, (i + 1) * 0.4, -4 + (i + 1) * 0.8, "bridge"));
