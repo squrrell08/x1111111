@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 
 const ACTIONS = [
   ["forward", "Move forward"], ["back", "Move back"], ["left", "Strafe left"], ["right", "Strafe right"],
-  ["jump", "Jump"], ["slide", "Slide"], ["grapple", "Grapple"], ["reload", "Reload"],
+  ["jump", "Jump"], ["slide", "Slide"], ["grapple", "Use gadget"], ["reload", "Reload"],
   ["slot1", "Primary"], ["slot2", "Secondary"], ["slot3", "Melee"], ["scoreboard", "Scoreboard"],
 ] as const;
 type Action = (typeof ACTIONS)[number][0];
@@ -95,7 +95,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
       fire: mouse.down, reload: on("reload"), weapon: weaponForSlot(p, num),
-      slide: on("slide"), grapple: on("grapple"),
+      slide: on("slide"), gadget: on("grapple"),
     };
     step(g, inp, dt);
 
@@ -425,6 +425,9 @@ export default function GameView() {
             <div className="mt-2 text-xs text-muted-foreground">
               {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
             </div>
+            {p.gadget !== "none" && <div aria-label="Gadget status" className="mt-2 text-sm text-primary">
+              {keyLabel(settings.binds.grapple)} · {p.gadget === "stim" ? `Stim · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
+            </div>}
           </div>
           <div className="absolute bottom-6 right-6 text-right font-display">
             <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></>}</div>
@@ -481,7 +484,7 @@ export default function GameView() {
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
                   <li><b>Space on wall</b> kick off, keep speed</li><li><b>1 / 2 / 3</b> primary / secondary / melee</li>
-                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>Hold Q</b> grapple</li><li><b>3 · Mouse</b> knife strike</li>
+                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>{keyLabel(settings.binds.grapple)}</b> gadget</li><li><b>3 · Mouse</b> knife strike</li>
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
                 <label className="block text-sm">Callsign
@@ -523,23 +526,23 @@ export default function GameView() {
                     </div>
                   </section>
                 ))}
+                <section className="space-y-3 border-t border-border pt-4" aria-label="Gadget">
+                  <h3 className="font-display text-xl uppercase">Gadget</h3>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(["grapple", "stim", "none"] as const).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
+                      onClick={() => setSettings({ ...settings, gadget })}
+                      className={`h-auto min-h-24 items-start flex-col gap-2 rounded-none border px-4 py-3 text-left whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
+                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped</span>}</span>
+                      <span className="text-xs text-muted-foreground">{gadget === "grapple" ? "32 m range · 1.2s cooldown" : gadget === "stim" ? "Full health · +15% speed for 4s · 15s cooldown" : "Empty slot"}</span>
+                    </Button>)}
+                  </div>
+                </section>
               </div>
             )}
             {tab === "store" && <div className="grid h-full place-items-center text-muted-foreground font-display text-2xl uppercase">Store — coming later</div>}
             {tab === "settings" && (
               <div className="max-w-lg space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
-                <section className="space-y-3 border-b border-border pb-5" aria-label="Gadget">
-                  <h3 className="font-display text-xl uppercase">Gadget</h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(["grapple", "none"] as const).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
-                      onClick={() => setSettings({ ...settings, gadget })}
-                      className={`h-auto min-h-20 flex-col gap-1 rounded-none border whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
-                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : "None"}</span>
-                      <span className="text-xs text-muted-foreground">{settings.gadget === gadget ? "Equipped" : gadget === "grapple" ? "32 m range" : "Empty slot"}</span>
-                    </Button>)}
-                  </div>
-                </section>
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
                 <Slider label="Crosshair size" min={2} max={20} step={1} value={settings.crossSize} onChange={(v) => setSettings({ ...settings, crossSize: v })} />

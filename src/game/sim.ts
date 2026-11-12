@@ -27,6 +27,9 @@ export const TUNING = {
   GRAPPLE_RELEASE_DIST: 1.6,
   GRAPPLE_MAX_TIME: 2.5,
   GRAPPLE_COOLDOWN: 1.2,
+  STIM_COOLDOWN: 15,
+  STIM_DURATION: 4,
+  STIM_SPEED_MULTIPLIER: 1.15,
   SLIDE_MIN_SPEED: 6,
   SLIDE_BOOST: 1.25,
   SLIDE_DURATION: 1.1,
@@ -67,11 +70,12 @@ export type Loadout = { primary: number; secondary: number; melee: number };
 export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
 export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6], secondary: [1, 7, 8, 9], melee: [3] };
 export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
-export type Gadget = "grapple" | "none";
-export function normalizeGadget(value: unknown): Gadget { return value === "none" ? "none" : "grapple"; }
+export type Gadget = "grapple" | "stim" | "none";
+export function normalizeGadget(value: unknown): Gadget { return value === "none" || value === "stim" ? value : "grapple"; }
 export function equipGadget(f: Fighter, gadget: Gadget) {
   f.gadget = normalizeGadget(gadget);
   if (f.gadget !== "grapple") { f.grapple = null; f.grappleHeld = false; }
+  if (f.gadget !== "stim") f.stimUntil = 0;
 }
 export function capMovementSpeed(f: Fighter) {
   const speed = Math.hypot(f.vel.x, f.vel.z);
@@ -126,7 +130,7 @@ export function buildStackyard(): Box[] {
   return m;
 }
 
-export type Input = { fwd: number; right: number; jump: boolean; slide?: boolean; grapple?: boolean; fire: boolean; reload: boolean; weapon: number | null };
+export type Input = { fwd: number; right: number; jump: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
   id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
@@ -134,6 +138,7 @@ export type Fighter = {
   grounded: boolean; jumpsLeft: number; jumpHeld: boolean;
   sliding: boolean; slideHeld: boolean; slideUntil: number;
   grapple: Vec3 | null; grappleHeld: boolean; grappleUntil: number; grappleReadyAt: number;
+  stimHeld: boolean; stimUntil: number; stimReadyAt: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   loadout: Loadout; gadget: Gadget;
@@ -173,6 +178,7 @@ function newFighter(id: number, name: string): Fighter {
     hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
     sliding: false, slideHeld: false, slideUntil: 0,
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
+    stimHeld: false, stimUntil: 0, stimReadyAt: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
   };
 }
@@ -244,6 +250,7 @@ export function spawn(g: Game, f: Fighter) {
   f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
   f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
+  f.stimHeld = false; f.stimUntil = 0;
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
 
@@ -275,6 +282,14 @@ function moveAxis(g: Game, f: Fighter, axis: "x" | "y" | "z", d: number): number
 
 export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   const T = TUNING;
+  const gadgetHeld = !!(inp.gadget ?? inp.grapple);
+  const stimPressed = gadgetHeld && !f.stimHeld; f.stimHeld = gadgetHeld;
+  if (f.alive && f.gadget === "stim" && stimPressed && g.time >= f.stimReadyAt) {
+    f.hp = 100;
+    f.stimUntil = g.time + T.STIM_DURATION;
+    f.stimReadyAt = g.time + T.STIM_COOLDOWN;
+  }
+  const walkSpeed = T.WALK_SPEED * (f.gadget === "stim" && g.time < f.stimUntil ? T.STIM_SPEED_MULTIPLIER : 1);
   if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; }
   const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
   // forward = -z rotated by yaw
@@ -295,8 +310,8 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
     const drag = Math.exp(-T.SLIDE_DRAG * dt);
     f.vel.x *= drag; f.vel.z *= drag;
   } else if (f.grounded) {
-    const tx = wx * T.WALK_SPEED, tz = wz * T.WALK_SPEED;
-    if (hs > T.WALK_SPEED + 0.5) {
+    const tx = wx * walkSpeed, tz = wz * walkSpeed;
+    if (hs > walkSpeed + 0.5) {
       // Carry slide and wall-run momentum, including after releasing movement.
       const k = Math.exp(-T.MOMENTUM_DRAG * dt); f.vel.x = f.vel.x * k + tx * (1 - k); f.vel.z = f.vel.z * k + tz * (1 - k);
     } else {
@@ -305,7 +320,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
     }
   } else {
     f.vel.x += wx * T.AIR_ACCEL * dt; f.vel.z += wz * T.AIR_ACCEL * dt;
-    const s = Math.hypot(f.vel.x, f.vel.z), cap = Math.max(T.WALK_SPEED, hs);
+    const s = Math.hypot(f.vel.x, f.vel.z), cap = Math.max(walkSpeed, hs);
     if (s > cap) { f.vel.x *= cap / s; f.vel.z *= cap / s; }
   }
 
@@ -319,12 +334,12 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
       f.vel.y = T.WALLJUMP_UP; f.wallNormal = null; f.jumpsLeft = 1; f.wallTime = -0.3;
     } else if (f.jumpsLeft > 0) {
       f.jumpsLeft--; f.vel.y = T.DOUBLE_JUMP_V;
-      if (wl > 0) { const s = Math.max(Math.hypot(f.vel.x, f.vel.z), T.WALK_SPEED); f.vel.x = wx * s; f.vel.z = wz * s; }
+      if (wl > 0) { const s = Math.max(Math.hypot(f.vel.x, f.vel.z), walkSpeed); f.vel.x = wx * s; f.vel.z = wz * s; }
     }
   }
 
   // grapple: press to latch onto geometry in the crosshair, hold to be pulled toward it
-  const grappleActive = f.gadget === "grapple" && !!inp.grapple;
+  const grappleActive = f.gadget === "grapple" && gadgetHeld;
   const grapplePressed = grappleActive && !f.grappleHeld; f.grappleHeld = grappleActive;
   if (grapplePressed && !f.grapple && g.time >= f.grappleReadyAt) {
     const o = eye(f), d = aimDir(f), t = rayWorld(g, o, d, T.GRAPPLE_RANGE);
