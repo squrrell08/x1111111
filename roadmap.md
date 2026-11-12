@@ -1,0 +1,3 @@
+- [ ] Add a one-hit-kill knife to loadout and combat, including online play.
+- [ ] Add sliding with momentum carry and visible stance.
+- [ ] Test combat and movement rules; verify in-game controls.
