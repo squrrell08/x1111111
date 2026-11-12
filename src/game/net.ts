@@ -104,7 +104,7 @@ export class NetSession {
   private adoptMatch(w: MatchWire) {
     const g = this.getGame(), now = Date.now();
     const isNew = w.id !== this.appliedRoundId;
-    if (w.mapId !== "classic" && w.mapId !== "gallery") return;
+    if (w.mapId !== "classic" && w.mapId !== "gallery" && w.mapId !== "foundry") return;
     this.match = { ...w, endsAt: now + w.remaining, nextAt: now + w.nextIn };
     if (isNew && w.status === "live") {
       resetRound(g, w.mapId); this.appliedRoundId = w.id;

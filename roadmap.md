@@ -1,3 +1,5 @@
+- [ ] Add Foundry as a third arena in practice and online rotation; test spawns, stair access and synchronization.
+- [ ] Replace every weapon stand-in with detailed licensed models and verify their framing in play.
 - [x] Add a one-hit-kill knife to loadout and combat, including online hit events.
 - [x] Add sliding with momentum carry and visible stance.
 - [x] Equip exactly one primary, one secondary, and melee; persist selection and restrict switching in practice and online.

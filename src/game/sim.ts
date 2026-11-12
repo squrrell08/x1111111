@@ -115,9 +115,10 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
   min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
 });
 
-export type MapId = "classic" | "gallery";
-export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level" };
-export function nextMap(map: MapId): MapId { return map === "classic" ? "gallery" : "classic"; }
+export type MapId = "classic" | "gallery" | "foundry";
+export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks" };
+export const MAP_ROTATION: readonly MapId[] = ["gallery", "classic", "foundry"];
+export function nextMap(map: MapId): MapId { return MAP_ROTATION[(MAP_ROTATION.indexOf(map) + 1) % MAP_ROTATION.length] ?? "gallery"; }
 
 // Original Stackyard blockout, retained alongside the two-level arena.
 export function buildClassicStackyard(): Box[] {
@@ -169,6 +170,29 @@ export function buildStackyard(): Box[] {
   return m;
 }
 
+// Foundry: two raised production decks joined across a central service trench.
+export function buildFoundry(): Box[] {
+  const m: Box[] = [b(-30, -1, -30, 30, 0, 30, "floor")];
+  m.push(b(-31, 0, -31, 31, 12, -30, "wall"), b(-31, 0, 30, 31, 12, 31, "wall"),
+    b(-31, 0, -30, -30, 12, 30, "wall"), b(30, 0, -30, 31, 12, 30, "wall"));
+  m.push(b(-26, 3.6, -24, -8, 4, 24, "bridge"), b(8, 3.6, -24, 26, 4, 24, "bridge"));
+  for (const z of [-16, 16]) m.push(b(-8, 3.6, z - 2, 8, 4, z + 2, "bridge"));
+  for (const x of [-16, 16]) for (let i = 0; i < 10; i++)
+    m.push(b(x - 2, 0, -4 + i * 0.8, x + 2, (i + 1) * 0.4, -4 + (i + 1) * 0.8, "bridge"));
+  // Tall machine towers: cover below, grapple anchors above.
+  for (const x of [-22, 22]) for (const z of [-12, 12]) {
+    m.push(b(x - 1.8, 4, z - 2.6, x + 1.8, 8, z + 2.6, "booth"));
+    m.push(b(x - 2.1, 8, z - 2.9, x + 2.1, 8.4, z + 2.9, "bridge"));
+  }
+  for (const x of [-10, 10]) for (const z of [-6, 6]) m.push(b(x - 0.5, 0, z - 0.5, x + 0.5, 3.6, z + 0.5, "booth"));
+  m.push(b(-3, 0, -9, -2.5, 5.5, 5, "wall"), b(2.5, 0, -5, 3, 5.5, 9, "wall"));
+  for (const z of [-24, 24]) m.push(b(-4, 0, z - 1.2, 4, 1.4, z + 1.2, "container"));
+  for (const x of [-12, 12]) for (const z of [-20, 20]) m.push(b(x - 2, 4, z - 0.6, x + 2, 5.1, z + 0.6, "container"));
+  return m;
+}
+
+function mapBoxes(map: MapId) { return map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
+
 export type Input = { fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
@@ -218,6 +242,12 @@ const CLASSIC_SPAWNS: Vec3[] = [
 ];
 
 const BOT_NAMES = ["Rivet", "Kessler", "Spool", "Gantry", "Hex", "Tamsin", "Brace", "Quill", "Ozzy"];
+const FOUNDRY_SPAWNS: Vec3[] = [
+  { x: -27, y: 0, z: -27 }, { x: 27, y: 0, z: 27 }, { x: -27, y: 0, z: 27 }, { x: 27, y: 0, z: -27 },
+  { x: 0, y: 0, z: -12 }, { x: 0, y: 0, z: 12 },
+  { x: -16, y: 4, z: -22 }, { x: 16, y: 4, z: 22 }, { x: -16, y: 4, z: 22 }, { x: 16, y: 4, z: -22 },
+];
+function mapSpawns(map: MapId) { return map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
 
 function newFighter(id: number, name: string): Fighter {
   return {
@@ -232,8 +262,8 @@ function newFighter(id: number, name: string): Fighter {
 
 export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "gallery"): Game {
   const g: Game = {
-    time: 0, boxes: mapId === "classic" ? buildClassicStackyard() : buildStackyard(), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
-    hitMarkerAt: -1, damageAt: -1, spawns: mapId === "classic" ? CLASSIC_SPAWNS : SPAWNS, mode, mapId, outbox: [],
+    time: 0, boxes: mapBoxes(mapId), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
+    hitMarkerAt: -1, damageAt: -1, spawns: mapSpawns(mapId), mode, mapId, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
   const player = g.fighters[0];
@@ -251,8 +281,8 @@ export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: L
 /** Apply a shared round map before any player respawns. Equipment survives, combat state does not. */
 export function resetRound(g: Game, mapId: MapId) {
   g.mapId = mapId;
-  g.boxes = mapId === "classic" ? buildClassicStackyard() : buildStackyard();
-  g.spawns = mapId === "classic" ? CLASSIC_SPAWNS : SPAWNS;
+  g.boxes = mapBoxes(mapId);
+  g.spawns = mapSpawns(mapId);
   g.time = 0; g.over = null; g.feed = []; g.tracers = []; g.rockets = []; g.explosions = []; g.outbox = [];
   g.hitMarkerAt = -1; g.damageAt = -1;
   for (const f of g.fighters) {
