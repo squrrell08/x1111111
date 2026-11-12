@@ -275,6 +275,43 @@ describe("grapple", () => {
   });
 });
 
+describe("Stim gadget", () => {
+  it("restores full health only when equipped and alive in practice and online", () => {
+    expect(normalizeGadget("stim")).toBe("stim");
+    for (const mode of ["bots", "online"] as const) {
+      const { g, p } = arena(); g.mode = mode; p.hp = 12;
+      equipGadget(p, "none"); stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.hp).toBe(12);
+      stepFighter(g, p, idle, 0); equipGadget(p, "stim");
+      stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.hp).toBe(100);
+      expect(p.grapple).toBeNull();
+      stepFighter(g, p, idle, 0); p.alive = false; p.hp = 0; g.time = 20;
+      stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.hp).toBe(0);
+    }
+  });
+  it("requires a fresh press and exactly 15 seconds between uses, including after respawn or swapping", () => {
+    const { g, p } = arena(); equipGadget(p, "stim"); g.time = 2;
+    stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.stimReadyAt).toBe(17);
+    p.hp = 30; g.time = 10; stepFighter(g, p, idle, 0);
+    stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.hp).toBe(30);
+    equipGadget(p, "none"); equipGadget(p, "stim"); spawn(g, p); p.hp = 20;
+    g.time = 16.999; stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.hp).toBe(20);
+    g.time = 17; stepFighter(g, p, { ...idle, gadget: true }, 0); expect(p.hp).toBe(20);
+    stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, gadget: true }, 0);
+    expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(32);
+  });
+  it("boosts running speed by 15% for 4 seconds without exceeding the 45 m/s cap", () => {
+    const { g, p } = arena(); equipGadget(p, "stim");
+    stepFighter(g, p, { ...idle, gadget: true, fwd: 1 }, 0); expect(p.stimUntil).toBe(4);
+    p.grounded = true; stepFighter(g, p, { ...idle, fwd: 1 }, 1);
+    expect(Math.abs(p.vel.z)).toBeCloseTo(10.35, 2);
+    p.vel = { x: 60, y: 0, z: 60 }; p.grounded = false;
+    stepFighter(g, p, idle, 0); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(45);
+    g.time = 4; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true;
+    stepFighter(g, p, { ...idle, fwd: 1 }, 1); expect(Math.abs(p.vel.z)).toBeCloseTo(9, 2);
+    equipGadget(p, "none"); expect(p.stimUntil).toBe(0);
+  });
+});
+
 describe("45 m/s movement cap", () => {
   it("allows momentum above the old cap and limits diagonal movement to 45 m/s in both modes", () => {
     expect(TUNING.MAX_SPEED).toBe(45);
