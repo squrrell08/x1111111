@@ -75,6 +75,8 @@ export type Fighter = {
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   // bot brain
   goal?: Vec3; thinkAt?: number;
+  // online: remote players are drawn from network state, never simulated
+  netId?: string; remote?: boolean; target?: Vec3;
 };
 
 export type Hit = { t: number; from: Vec3; to: Vec3; byPlayer: boolean };
@@ -82,7 +84,13 @@ export type Game = {
   time: number; boxes: Box[]; fighters: Fighter[]; tracers: Hit[];
   feed: { t: number; text: string }[]; over: null | { winners: string[]; reason: string };
   hitMarkerAt: number; damageAt: number; spawns: Vec3[];
+  mode: "bots" | "online";
+  /** events for the network layer to send (online mode) */
+  outbox: NetEvent[];
 };
+export type NetEvent =
+  | { type: "hit"; target: string; dmg: number }
+  | { type: "death"; killer: string | null; weapon: string };
 
 const SPAWNS: Vec3[] = [
   { x: -26, y: 0, z: -26 }, { x: 26, y: 0, z: -26 }, { x: -26, y: 0, z: 26 }, { x: 26, y: 8, z: 26 },
@@ -100,19 +108,52 @@ function newFighter(id: number, name: string): Fighter {
   };
 }
 
-export function createGame(): Game {
+export function createGame(mode: Game["mode"] = "bots", name = "You"): Game {
   const g: Game = {
     time: 0, boxes: buildStackyard(), fighters: [], tracers: [], feed: [], over: null,
-    hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS,
+    hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS, mode, outbox: [],
   };
-  g.fighters.push(newFighter(0, "You"));
-  for (let i = 0; i < TUNING.BOT_COUNT; i++) {
+  g.fighters.push(newFighter(0, name));
+  if (mode === "bots") for (let i = 0; i < TUNING.BOT_COUNT; i++) {
     const f = newFighter(i + 1, BOT_NAMES[i] ?? `Bot ${i}`);
     f.weapon = i % WEAPONS.length;
     g.fighters.push(f);
   }
   g.fighters.forEach((f) => spawn(g, f));
   return g;
+}
+
+/** Adds or updates a remote player from a network snapshot. */
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number }) {
+  let f = g.fighters.find((o) => o.netId === s.id);
+  if (!f) {
+    f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
+    f.pos = { x: s.x, y: s.y, z: s.z }; g.fighters.push(f);
+  }
+  if (!f.alive && s.alive) f.pos = { x: s.x, y: s.y, z: s.z }; // respawn: snap
+  f.name = s.n; f.target = { x: s.x, y: s.y, z: s.z }; f.yaw = s.yaw; f.pitch = s.pitch;
+  f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
+}
+
+export function removeRemote(g: Game, netId: string) {
+  g.fighters = g.fighters.filter((f) => f.netId !== netId);
+}
+
+/** Local player took a hit from a remote shooter (shooter decides). */
+export function applyRemoteHit(g: Game, attackerNetId: string, dmg: number) {
+  const me = g.fighters[0]!;
+  const by = g.fighters.find((f) => f.netId === attackerNetId);
+  if (!by || g.over) return;
+  damage(g, me, by, Math.min(dmg, 200));
+}
+
+/** A remote player announced their death. */
+export function applyRemoteDeath(g: Game, victimNetId: string, killerNetId: string | null, weapon: string, myNetId: string) {
+  const v = g.fighters.find((f) => f.netId === victimNetId);
+  const k = killerNetId === myNetId ? g.fighters[0] : g.fighters.find((f) => f.netId === killerNetId);
+  if (v) v.alive = false;
+  if (killerNetId === myNetId && !g.over) g.fighters[0]!.kills++;
+  g.feed.push({ t: g.time, text: k ? `${k.name} ⟶ ${v?.name ?? "?"} (${weapon})` : `${v?.name ?? "?"} fell` });
 }
 
 function dist2(a: Vec3, c: Vec3) { return (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; }
@@ -294,6 +335,10 @@ function fire(g: Game, f: Fighter, w: Weapon) {
 
 function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
   if (!target.alive) return;
+  if (target.remote) {
+    if (by.id === 0) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId!, dmg: Math.round(amt) }); }
+    return;
+  }
   target.hp -= amt;
   if (by.id === 0) g.hitMarkerAt = g.time;
   if (target.id === 0) g.damageAt = g.time;
@@ -302,12 +347,18 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null) {
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
+  if (g.mode === "online") {
+    // each client owns its own death; the killer credits itself when it hears this
+    g.outbox.push({ type: "death", killer: by?.netId ?? null, weapon: by ? WEAPONS[by.weapon]!.name : "" });
+    g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon]!.name})` : `${f.name} fell` });
+    return;
+  }
   if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon]!.name})` }); }
   else g.feed.push({ t: g.time, text: `${f.name} fell` });
   if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
 }
 
-function endMatch(g: Game, reason: string) {
+export function endMatch(g: Game, reason: string) {
   const top = Math.max(...g.fighters.map((f) => f.kills));
   g.over = { winners: g.fighters.filter((f) => f.kills === top).map((f) => f.name), reason };
 }
@@ -354,11 +405,12 @@ export function step(g: Game, playerInput: Input, dt: number) {
   if (g.over) return;
   g.time += dt;
   for (const f of g.fighters) {
+    if (f.remote) continue;
     if (!f.alive) { if (g.time >= f.respawnAt) spawn(g, f); continue; }
     stepFighter(g, f, f.id === 0 ? playerInput : botInput(g, f), dt);
     if (g.over) return;
   }
   g.tracers = g.tracers.filter((t) => g.time - t.t < 0.08);
   g.feed = g.feed.filter((x) => g.time - x.t < 5);
-  if (g.time >= TUNING.MATCH_TIME) endMatch(g, "Time limit");
+  if (g.mode === "bots" && g.time >= TUNING.MATCH_TIME) endMatch(g, "Time limit");
 }
