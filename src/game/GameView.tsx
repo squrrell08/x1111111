@@ -24,7 +24,7 @@ function stripeTexture(base: string, stripe: string, ribs: boolean) {
   return t;
 }
 
-const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"];
+const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"] as const;
 
 function MapMesh({ boxes }: { boxes: Box[] }) {
   const tex = useMemo(() => ({
