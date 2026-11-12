@@ -99,7 +99,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const kick = Math.max(0, p.nextShot - g.time) * 2;
       const bob = Math.sin(g.time * 12) * 0.015 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9) * (p.grounded ? 1 : 0);
       const reloadDip = p.reloadUntil ? 0.25 : 0;
-      gun.current.children[0].position.set(0.28, -0.26 - bob - reloadDip, -0.55 + kick * 0.2);
+      gun.current.children[0]!.position.set(0.28, -0.26 - bob - reloadDip, -0.55 + kick * 0.2);
       gun.current.visible = p.alive;
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
