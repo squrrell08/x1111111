@@ -16,5 +16,6 @@ export function swapBinding(binds: Binds, action: Action, code: string): Binds {
   return next;
 }
 export function actionHeld(binds: Binds, held: ReadonlySet<string>, action: Action) { return held.has(binds[action]); }
-export const keyLabel = (code: string) => ({ Mouse0: "Mouse L", Mouse1: "Mouse M", Mouse2: "Mouse R", Mouse3: "Mouse 4", Mouse4: "Mouse 5" }[code]
+const MOUSE_LABELS: Record<string, string> = { Mouse0: "Mouse L", Mouse1: "Mouse M", Mouse2: "Mouse R", Mouse3: "Mouse 4", Mouse4: "Mouse 5" };
+export const keyLabel = (code: string) => (MOUSE_LABELS[code]
   ?? code.replace(/^Key/, "").replace(/^Digit/, "").replace(/Left$|Right$/, (m) => ` ${m[0]}`).replace(/^Control/, "Ctrl"));
