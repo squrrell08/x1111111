@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isScoped, aimingFov, type Input } from "./sim";
+import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
 describe("three-slot loadout", () => {
   it("equips exactly one primary, one secondary, and melee in practice and online", () => {
@@ -126,9 +126,21 @@ describe("sniper scope", () => {
     const { p } = arena(); p.weapon = 5;
     expect(isScoped(p, true)).toBe(true); expect(aimingFov(p, true, 100)).toBe(25);
     expect(aimingFov(p, false, 100)).toBe(100);
-    p.weapon = 9; expect(isScoped(p, true)).toBe(false); expect(aimingFov(p, true, 110)).toBe(110);
+    p.weapon = 9; expect(isScoped(p, true)).toBe(false); expect(aimingFov(p, true, 110)).toBe(82.5);
     p.weapon = 5; p.alive = false; expect(isScoped(p, true)).toBe(false);
     p.alive = true; p.reloadUntil = 2; expect(isScoped(p, true)).toBe(false);
+  });
+  it("lets every weapon aim with irons, red dots, scopes or melee focus, and clears on release, death and reload", () => {
+    const { p } = arena();
+    const sights = ["red-dot", "red-dot", "iron", "focus", "scope", "scope", "red-dot", "iron", "iron", "iron"];
+    WEAPONS.forEach((_, id) => {
+      p.weapon = id; p.alive = true; p.reloadUntil = 0;
+      expect(weaponSight(id)).toBe(sights[id]); expect(isAiming(p, true)).toBe(true);
+      expect(aimingFov(p, true, 100)).toBeLessThan(100);
+      expect(aimingFov(p, false, 100)).toBe(100);
+      p.alive = false; expect(isAiming(p, true)).toBe(false);
+      p.alive = true; p.reloadUntil = 1; expect(aimingFov(p, true, 100)).toBe(100);
+    });
   });
 });
 
@@ -299,37 +311,37 @@ describe("Stim gadget", () => {
     stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, gadget: true }, 0);
     expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(32);
   });
-  it("boosts running speed by 15% for 4 seconds without exceeding the 45 m/s cap", () => {
+  it("boosts running speed by 15% for 4 seconds without exceeding the 30 m/s cap", () => {
     const { g, p } = arena(); equipGadget(p, "stim");
     stepFighter(g, p, { ...idle, gadget: true, fwd: 1 }, 0); expect(p.stimUntil).toBe(4);
     p.grounded = true; stepFighter(g, p, { ...idle, fwd: 1 }, 1);
     expect(Math.abs(p.vel.z)).toBeCloseTo(10.35, 2);
     p.vel = { x: 60, y: 0, z: 60 }; p.grounded = false;
-    stepFighter(g, p, idle, 0); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(45);
+    stepFighter(g, p, idle, 0); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(30);
     g.time = 4; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true;
     stepFighter(g, p, { ...idle, fwd: 1 }, 1); expect(Math.abs(p.vel.z)).toBeCloseTo(9, 2);
     equipGadget(p, "none"); expect(p.stimUntil).toBe(0);
   });
 });
 
-describe("45 m/s movement cap", () => {
-  it("allows momentum above the old cap and limits diagonal movement to 45 m/s in both modes", () => {
-    expect(TUNING.MAX_SPEED).toBe(45);
+describe("30 m/s movement cap", () => {
+  it("preserves momentum up to 30 m/s and limits diagonal movement to 30 m/s in both modes", () => {
+    expect(TUNING.MAX_SPEED).toBe(30);
     for (const mode of ["bots", "online"] as const) {
       const { g, p } = arena(); g.mode = mode; p.pos.y = 10; p.grounded = false;
       p.vel = { x: 30, y: 0, z: 0 };
       stepFighter(g, p, idle, 0.016); expect(p.vel.x).toBe(30);
       p.vel = { x: 60, y: 0, z: 60 };
-      stepFighter(g, p, idle, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(45);
+      stepFighter(g, p, idle, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(30);
     }
   });
-  it("allows grapple acceleration above 24 m/s but caps it at 45 m/s", () => {
-    expect(TUNING.GRAPPLE_MAX_SPEED).toBe(45);
+  it("allows grapple acceleration above 24 m/s but caps it at 30 m/s", () => {
+    expect(TUNING.GRAPPLE_MAX_SPEED).toBe(30);
     const { g, p } = arena(); p.pos.y = 10; p.grounded = false;
     p.grapple = { x: 90, y: 11.6, z: 0 }; p.grappleUntil = 10; p.grappleHeld = true;
-    p.vel.x = 30;
-    stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(p.vel.x).toBeGreaterThan(30);
+    p.vel.x = 25;
+    stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(p.vel.x).toBeGreaterThan(25);
     p.vel = { x: 60, y: 0, z: 0 };
-    stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeLessThanOrEqual(45);
+    stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeLessThanOrEqual(30);
   });
 });

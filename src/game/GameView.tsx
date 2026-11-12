@@ -2,20 +2,12 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isScoped, aimingFov, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
-const ACTIONS = [
-  ["forward", "Move forward"], ["back", "Move back"], ["left", "Strafe left"], ["right", "Strafe right"],
-  ["jump", "Jump"], ["slide", "Slide"], ["grapple", "Use gadget"], ["reload", "Reload"],
-  ["slot1", "Primary"], ["slot2", "Secondary"], ["slot3", "Melee"], ["scoreboard", "Scoreboard"],
-] as const;
-type Action = (typeof ACTIONS)[number][0];
-type Binds = Record<Action, string>;
-const DEFAULT_BINDS: Binds = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", jump: "Space", slide: "ControlLeft",
-  grapple: "KeyQ", reload: "KeyR", slot1: "Digit1", slot2: "Digit2", slot3: "Digit3", scoreboard: "Tab" };
-const keyLabel = (c: string) => c.replace(/^Key/, "").replace(/^Digit/, "").replace(/Left$|Right$/, (m) => ` ${m[0]}`).replace(/^Control/, "Ctrl");
+import { ACTIONS, DEFAULT_BINDS, swapBinding, actionHeld, keyLabel, type Action, type Binds } from "./bindings";
+
 let binds: Binds = { ...DEFAULT_BINDS };
 type Settings = { gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
   shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean };
@@ -25,7 +17,7 @@ const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antial
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
 
 const keys = new Set<string>();
-const mouse = { dx: 0, dy: 0, down: false, aim: false };
+const mouse = { dx: 0, dy: 0 };
 
 function stripeTexture(base: string, stripe: string, ribs: boolean) {
   const c = document.createElement("canvas"); c.width = c.height = 128;
@@ -86,21 +78,22 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const g = game.current;
     const dt = Math.min(rawDt, 0.05);
     const p = g.fighters[0]!;
+    const on = (a: Action) => actionHeld(settings.binds, keys, a), k = (a: Action) => (on(a) ? 1 : 0);
+    const aimHeld = on("aim");
     // look
-    const s = 0.0022 * settings.sens * (isScoped(p, mouse.aim) ? TUNING.SCOPE_SENS : 1);
+    const s = 0.0022 * settings.sens * (isAiming(p, aimHeld) ? aimingFov(p, aimHeld, settings.fov) / settings.fov : 1);
     p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
     mouse.dx = mouse.dy = 0;
-    const b = settings.binds, on = (a: Action) => keys.has(b[a]), k = (a: Action) => (on(a) ? 1 : 0);
     const num = (["slot1", "slot2", "slot3"] as const).findIndex(on);
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
-      fire: mouse.down, reload: on("reload"), weapon: weaponForSlot(p, num),
+      fire: on("shoot"), reload: on("reload"), weapon: weaponForSlot(p, num),
       slide: on("slide"), gadget: on("grapple"),
     };
     step(g, inp, dt);
 
     const cam = camera as THREE.PerspectiveCamera;
-    const fov = aimingFov(p, mouse.aim, settings.fov);
+    const fov = aimingFov(p, aimHeld, settings.fov);
     if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
     gl.domElement.dataset['aimFov'] = String(fov);
     eyeHeight.current += ((p.sliding ? TUNING.SLIDE_EYE : TUNING.EYE) - eyeHeight.current) * (1 - Math.exp(-18 * dt));
@@ -160,10 +153,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const melee = WEAPONS[p.weapon]?.melee;
       const swing = melee ? Math.sin(Math.min(1, Math.max(0, (p.nextShot - g.time) / 0.6)) * Math.PI) : 0;
       if (held) {
-        held.position.set(0.28 - swing * 0.12, -0.26 - bob - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
+        const aiming = isAiming(p, aimHeld);
+        const target = new THREE.Vector3(aiming && !melee ? 0 : 0.28 - swing * 0.12, (aiming && !melee ? -0.12 : -0.26) - (aiming ? bob * 0.15 : bob) - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
+        held.position.lerp(target, 1 - Math.exp(-20 * dt));
         held.rotation.z = melee ? -swing * 0.5 : 0;
       }
-      gun.current.visible = p.alive && !isScoped(p, mouse.aim);
+      gun.current.visible = p.alive && !isScoped(p, aimHeld);
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
@@ -252,6 +247,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
           </mesh>
           {(w.cls === "Sniper rifle" || w.cls === "Marksman rifle") && <mesh position={[0, 0.1, -0.24]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.22, 10]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
           </>}
+          {!w.melee && weaponSight(game.current.fighters[0]?.weapon ?? 0) === "red-dot" && <mesh position={[0, 0.12, -0.24]}><torusGeometry args={[0.045, 0.012, 6, 12]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
+          {!w.melee && weaponSight(game.current.fighters[0]?.weapon ?? 0) === "iron" && <mesh position={[0, 0.1, -gunLen + 0.05]}><boxGeometry args={[0.015, 0.04, 0.02]} /><meshStandardMaterial metalness={0.7} roughness={0.4} /></mesh>}
         </group>
       </group>
     </>
@@ -329,28 +326,30 @@ export default function GameView() {
   useEffect(() => {
     if (!listening) return;
     rebinding.current = listening;
-    const kd = (e: KeyboardEvent) => {
-      e.preventDefault(); e.stopPropagation();
-      if (e.code !== "Escape") setSettings((s) => {
-        const nb = { ...s.binds };
-        const clash = (Object.keys(nb) as Action[]).find((a) => a !== listening && nb[a] === e.code);
-        if (clash) nb[clash] = nb[listening]; // swap so no two actions share a key
-        nb[listening] = e.code; return { ...s, binds: nb };
-      });
-      setListening(null);
+    const assign = (code: string) => {
+      if (code !== "Escape") setSettings((s) => ({ ...s, binds: swapBinding(s.binds, listening, code) }));
+      keys.clear(); setListening(null);
     };
+    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); assign(e.code); };
+    const md = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); assign(`Mouse${e.button}`); };
+    const cm = (e: MouseEvent) => e.preventDefault();
     window.addEventListener("keydown", kd, true);
-    return () => { window.removeEventListener("keydown", kd, true); rebinding.current = null; };
+    window.addEventListener("mousedown", md, true);
+    window.addEventListener("contextmenu", cm, true);
+    return () => {
+      window.removeEventListener("keydown", kd, true); window.removeEventListener("mousedown", md, true);
+      window.removeEventListener("contextmenu", cm, true); rebinding.current = null;
+    };
   }, [listening]);
 
   useEffect(() => {
     const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (rebinding.current) return; keys.add(e.code); if (e.code === binds.scoreboard) { e.preventDefault(); setShowBoard(true); } if (document.pointerLockElement && Object.values(binds).includes(e.code)) e.preventDefault(); };
     const ku = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === binds.scoreboard) setShowBoard(false); };
     const mm = (e: MouseEvent) => { if (document.pointerLockElement) { mouse.dx += e.movementX; mouse.dy += e.movementY; } };
-    const md = (e: MouseEvent) => { if (!document.pointerLockElement) return; if (e.button === 0) mouse.down = true; if (e.button === 2) { e.preventDefault(); mouse.aim = true; } };
-    const mu = (e: MouseEvent) => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.aim = false; };
+    const md = (e: MouseEvent) => { if (!document.pointerLockElement || rebinding.current) return; e.preventDefault(); keys.add(`Mouse${e.button}`); if (`Mouse${e.button}` === binds.scoreboard) setShowBoard(true); };
+    const mu = (e: MouseEvent) => { keys.delete(`Mouse${e.button}`); if (`Mouse${e.button}` === binds.scoreboard) setShowBoard(false); };
     const cm = (e: MouseEvent) => { if (document.pointerLockElement) e.preventDefault(); };
-    const pl = () => { if (!document.pointerLockElement) { mouse.down = false; mouse.aim = false; keys.clear(); setScreen((s) => (s === "playing" ? "paused" : s)); } };
+    const pl = () => { if (!document.pointerLockElement) { keys.clear(); setShowBoard(false); setScreen((s) => (s === "playing" ? "paused" : s)); } };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     window.addEventListener("mousemove", mm); window.addEventListener("mousedown", md); window.addEventListener("mouseup", mu);
     document.addEventListener("pointerlockchange", pl);
@@ -379,7 +378,10 @@ export default function GameView() {
   const dmgRecent = g.time - g.damageAt < 0.3;
   const speed = Math.hypot(p.vel.x, p.vel.z);
   const ns = net.current;
-  const scoped = screen === "playing" && !g.over && isScoped(p, mouse.aim);
+  const aimHeld = actionHeld(settings.binds, keys, "aim");
+  const aiming = screen === "playing" && !g.over && isAiming(p, aimHeld);
+  const scoped = aiming && isScoped(p, aimHeld);
+  const sight = weaponSight(p.weapon);
   const timerText = !ns ? fmt(TUNING.MATCH_TIME - g.time)
     : ns.status !== "connected" ? "Connecting…"
     : ns.match.status === "waiting" ? `Warm-up · ${ns.roster.length}/${MAX_PLAYERS}`
@@ -395,9 +397,10 @@ export default function GameView() {
       {screen === "playing" && !g.over && (
         <>
           {/* crosshair */}
-          {scoped && <div className="scope-overlay" aria-label="Sniper scope"><div className="scope-lens"><div className="scope-reticle-horizontal" /><div className="scope-reticle-vertical" /><div className="scope-center" /></div></div>}
+          {scoped && <div className="scope-overlay" aria-label="Scoped aim"><div className="scope-lens"><div className="scope-reticle-horizontal" /><div className="scope-reticle-vertical" /><div className="scope-center" /></div></div>}
+          {aiming && !scoped && sight !== "focus" && <div className={`aim-sight aim-sight-${sight}`} aria-label={sight === "red-dot" ? "Red dot sight" : "Iron sights"}>{sight === "red-dot" ? <span className="aim-dot" /> : <><span className="iron-rear" /><span className="iron-front" /></>}</div>}
           <div className="pointer-events-none absolute left-1/2 top-1/2">
-            {!scoped && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
+            {(!aiming || sight === "focus") && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
               <div key={i} className="absolute" style={{
                 background: settings.crossColor, boxShadow: "0 0 0 1px rgba(0,0,0,.6)",
                 width: x ? settings.crossSize : 2, height: y ? settings.crossSize : 2,
@@ -553,9 +556,9 @@ export default function GameView() {
                 <div className="grid grid-cols-2 gap-x-6 gap-y-2">
                   {ACTIONS.map(([a, label]) => (
                     <label key={a} className="flex items-center justify-between text-sm">{label}
-                      <button type="button" aria-label={`Rebind ${label}`} onClick={() => setListening(a)}
+                      <Button variant="ghost" type="button" aria-label={`Rebind ${label}`} onClick={() => setListening(a)}
                         className={`w-24 border px-2 py-1 font-display uppercase ${listening === a ? "bg-primary text-primary-foreground" : "bg-card"}`}>
-                        {listening === a ? "Press key" : keyLabel(settings.binds[a])}</button>
+                        {listening === a ? "Press input" : keyLabel(settings.binds[a])}</Button>
                     </label>
                   ))}
                 </div>
