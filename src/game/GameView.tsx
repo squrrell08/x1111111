@@ -164,7 +164,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   });
 
   const w = WEAPONS[game.current.fighters[0]!.weapon]!;
-  const gunLen = w.cls === "Sniper rifle" ? 0.95 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
+  const gunLen = w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
@@ -374,6 +374,7 @@ export default function GameView() {
 
   const g = game.current, p = g.fighters[0]!, w = WEAPONS[p.weapon]!;
   useEffect(() => {
+    if (g.over && document.pointerLockElement) document.exitPointerLock();
     if (g.mode === "bots" && g.over && completedPractice.current !== g) {
       completedPractice.current = g; practiceMap.current = nextMap(g.mapId);
     }
@@ -463,7 +464,7 @@ export default function GameView() {
             </>
           ) : (
             <>
-              <Button onClick={startMatch}>Next round · {MAP_NAMES[nextMap(g.mapId)]}</Button>
+              <Button onClick={() => { practiceMap.current = nextMap(g.mapId); startMatch(); }}>Next round · {MAP_NAMES[nextMap(g.mapId)]}</Button>
               <Button variant="ghost" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</Button>
             </>
           )}

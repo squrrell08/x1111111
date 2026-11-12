@@ -60,7 +60,7 @@ export const WEAPONS: Weapon[] = [
   { name: "Breaker-12", cls: "Shotgun", damage: 14, rpm: 90, mag: 6, reload: 1.8, spread: 0.07, pellets: 9, auto: false, range: 30 },
   { name: "Knife", cls: "Melee", damage: 100, rpm: 100, mag: 0, reload: 0, spread: 0, pellets: 1, auto: false, range: 2.4, melee: true },
   { name: "Vantage-7", cls: "Marksman rifle", damage: 55, rpm: 240, mag: 12, reload: 1.7, spread: 0.003, pellets: 1, auto: false, range: 160 },
-  { name: "Longshot-50", cls: "Sniper rifle", damage: 90, rpm: 50, mag: 5, reload: 2.2, spread: 0.001, pellets: 1, auto: false, range: 200 },
+  { name: "Longshot-50", cls: "Sniper rifle", damage: 100, rpm: 50, mag: 3, reload: 2.2, spread: 0.001, pellets: 1, auto: false, range: 200 },
   { name: "Bastion-60", cls: "LMG", damage: 22, rpm: 720, mag: 60, reload: 2.8, spread: 0.022, pellets: 1, auto: true, range: 100 },
   { name: "Kestrel-9", cls: "Pistol", damage: 28, rpm: 420, mag: 15, reload: 0.9, spread: 0.01, pellets: 1, auto: false, range: 70 },
   { name: "Iron-6", cls: "Revolver", damage: 60, rpm: 160, mag: 6, reload: 1.8, spread: 0.006, pellets: 1, auto: false, range: 90 },
@@ -529,7 +529,7 @@ function fire(g: Game, f: Fighter, w: Weapon) {
     const to = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
     if (p === 0 && !w.melee) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
     if (target) {
-      const falloff = t > w.range * 0.5 ? 0.7 : 1;
+      const falloff = w.cls !== "Sniper rifle" && t > w.range * 0.5 ? 0.7 : 1;
       damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? 1.5 : 1));
     }
   }

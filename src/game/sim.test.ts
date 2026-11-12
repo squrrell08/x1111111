@@ -87,6 +87,24 @@ function arena() {
 }
 
 describe("expanded arsenal", () => {
+  it("Longshot-50 kills with one body hit even at long range and holds exactly three rounds", () => {
+    expect(WEAPONS[5]?.mag).toBe(3); expect(WEAPONS[5]?.damage).toBe(100);
+    for (const distance of [10, 180]) {
+      const { g, p } = arena(); p.weapon = 5; p.loadout.primary = 5;
+      g.boxes = [{ min: { x: -200, y: -1, z: -200 }, max: { x: 200, y: 0, z: 200 }, kind: "floor" }];
+      upsertRemote(g, target("victim", 0, -distance)); p.pitch = -Math.atan2(0.7, distance);
+      stepFighter(g, p, { ...idle, fire: true }, 0);
+      expect(g.outbox).toContainEqual({ type: "hit", target: "victim", dmg: 100 });
+      expect(p.ammo[5]).toBe(2);
+      for (let i = 1; i < 3; i++) {
+        g.time = i * 2; stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, fire: true }, 0);
+      }
+      expect(p.ammo[5]).toBe(0);
+      g.time = 6; stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, fire: true }, 0);
+      expect(p.reloadUntil).toBe(8.2);
+      g.time = 9; stepFighter(g, p, idle, 0); expect(p.ammo[5]).toBe(3);
+    }
+  });
   it("adds multiple primary and secondary choices with the rocket launcher exclusively secondary", () => {
     expect(SLOT_WEAPONS.primary).toEqual([0, 2, 4, 5, 6]);
     expect(SLOT_WEAPONS.secondary).toEqual([1, 7, 8, 9]);
