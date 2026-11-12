@@ -206,7 +206,7 @@ export default function GameView() {
 
   return (
     <div ref={wrap} className="relative h-screen w-screen overflow-hidden bg-background font-sans text-foreground select-none">
-      <Canvas shadows camera={{ fov: settings.fov, near: 0.05, far: 300 }} frameloop={paused && screen !== "playing" ? "never" : "always"}
+      <Canvas shadows camera={{ fov: settings.fov, near: 0.05, far: 300 }} frameloop={screen === "playing" && !g.over ? "always" : "demand"}
         gl={{ antialias: true }} dpr={[1, 1.5]}>
         <Scene game={game} settings={settings} onReady={() => force((n) => n + 1)} />
       </Canvas>
