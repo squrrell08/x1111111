@@ -75,10 +75,12 @@
 }
 
 :root {
-  --weapon-metal: #727d87;
+  --weapon-metal: #2a2d31;
   --weapon-grip: #242b30;
-  --weapon-field: #657660;
-  --weapon-accent: #b88b41;
+  --weapon-field: #4d7a4a;
+  --weapon-accent: #d9a21b;
+  --weapon-steel: #aeb6bd;
+  --weapon-lens: #457b8b;
   --weapon-base: #ffffff;
   --radius: 0;
   --background: oklch(0.2 0.01 250);

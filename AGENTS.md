@@ -39,5 +39,5 @@ use the editor.
 - Strip editor DOM source attributes from the game scene's transformed module; Three.js rejects dashed DOM attributes on its objects.
 - Keyboard and mouse actions share held input codes and pure binding helpers in `src/game/bindings.ts`; rebinding swaps conflicts and retains saved controls as new actions are added.
 - Arena rotation and round resets live in the pure simulation; online match announcements carry the map and snapshots carry the round ID so all clients switch together and ignore stale combat.
-- WeaponModel clones CC0 GLBs, normalizes them once and restyles cloned materials using CSS weapon tokens; shared geometry remains untouched so first-person and remote weapons agree.
+- WeaponModel holds shared lightweight procedural weapon geometry and reads CSS material tokens; first-person and remote weapons use the same visual definitions without changing simulation rules.
 - Dev-only window.__game exposes state, map(id), weapon(id), finishRound() and sim(seconds) for reproducible arena and weapon checks; production never installs these hooks.
