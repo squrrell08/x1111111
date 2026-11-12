@@ -1,84 +1,39 @@
-import { useGLTF } from "@react-three/drei";
-import { useEffect, useMemo } from "react";
-import * as THREE from "three";
-import aster from "@/assets/models/aster-16.glb.asset.json";
-import pulse from "@/assets/models/pulse-9.glb.asset.json";
-import breaker from "@/assets/models/breaker-12.glb.asset.json";
-import blade from "@/assets/models/combat-blade.glb.asset.json";
-import vantage from "@/assets/models/vantage-7.glb.asset.json";
-import longshot from "@/assets/models/longshot-50.glb.asset.json";
-import bastion from "@/assets/models/bastion-60.glb.asset.json";
-import kestrel from "@/assets/models/kestrel-9.glb.asset.json";
-import iron from "@/assets/models/iron-6.glb.asset.json";
-import rupture from "@/assets/models/rupture-rl.glb.asset.json";
-import scope from "@/assets/models/rifle-scope.glb.asset.json";
+import { useMemo } from "react";
+import { WEAPONS, weaponSight } from "./sim";
 
-const MODELS = [aster, pulse, breaker, blade, vantage, longshot, bastion, kestrel, iron, rupture];
-const LENGTHS = [0.8, 0.54, 0.86, 0.48, 1.05, 1.5, 0.94, 0.36, 0.4, 1.02];
-for (const model of [...MODELS, scope]) useGLTF.preload(model.url);
-
-function restyle(source: THREE.Group, weapon: number, length: number, textures: boolean) {
-  const model = source.clone(true);
-  const css = getComputedStyle(document.documentElement);
-  const color = (token: string) => css.getPropertyValue(token).trim();
-  const shell = color(weapon === 9 ? "--weapon-field" : "--weapon-metal");
-  const textureCache = new Map<THREE.Texture, THREE.CanvasTexture>();
-  model.traverse((node) => {
-    if (!(node instanceof THREE.Mesh)) return;
-    const grip = /magazine|clip/i.test(node.name);
-    const original = Array.isArray(node.material) ? node.material[0] : node.material;
-    const sourceMap = original instanceof THREE.MeshStandardMaterial ? original.map : null;
-    const sourceImage = sourceMap?.image;
-    const validImage = sourceImage instanceof ImageBitmap || sourceImage instanceof HTMLImageElement || sourceImage instanceof HTMLCanvasElement;
-    let map: THREE.CanvasTexture | undefined;
-    if (textures && sourceMap && validImage) {
-      map = textureCache.get(sourceMap);
-      if (!map) {
-        const canvas = document.createElement("canvas"); canvas.width = sourceImage.width; canvas.height = sourceImage.height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(sourceImage, 0, 0);
-          const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const accent = new THREE.Color(color(weapon === 9 || weapon === 1 ? "--weapon-field" : "--weapon-accent"));
-          accent.convertLinearToSRGB();
-          for (let i = 0; i < image.data.length; i += 4) {
-            const r = image.data[i] ?? 0, g = image.data[i + 1] ?? 0, b = image.data[i + 2] ?? 0;
-            const brightness = Math.max(r, g, b), saturation = brightness - Math.min(r, g, b);
-            if (saturation > 55) { const shade = brightness / 255; image.data[i] = accent.r * 255 * shade; image.data[i + 1] = accent.g * 255 * shade; image.data[i + 2] = accent.b * 255 * shade; }
-          }
-          ctx.putImageData(image, 0, 0);
-          map = new THREE.CanvasTexture(canvas); map.flipY = sourceMap.flipY; map.colorSpace = THREE.SRGBColorSpace;
-          map.magFilter = THREE.NearestFilter; map.minFilter = THREE.LinearMipmapLinearFilter;
-          textureCache.set(sourceMap, map);
-        }
-      }
-    }
-    node.material = new THREE.MeshStandardMaterial({ map: map ?? null, color: map ? color("--weapon-base") : grip ? color("--weapon-grip") : shell, metalness: grip ? 0.15 : 0.55, roughness: grip ? 0.85 : 0.4 });
-    node.frustumCulled = false;
-  });
-  if (weapon === 3) { model.rotation.x = -Math.PI / 2; model.rotation.z = 0.45; }
-  else model.rotation.y = 0;
-  model.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(model), size = bounds.getSize(new THREE.Vector3());
-  const scale = length / Math.max(size.z, 0.01);
-  model.scale.setScalar(scale);
-  model.updateMatrixWorld(true);
-  bounds.setFromObject(model);
-  const center = bounds.getCenter(new THREE.Vector3());
-  model.position.set(-center.x, -center.y, -bounds.max.z + 0.1);
-  return model;
-}
-
-export default function WeaponModel({ weapon, textures = true }: { weapon: number; textures?: boolean }) {
-  const { scene } = useGLTF((MODELS[weapon] ?? aster).url);
-  const { scene: scopeScene } = useGLTF(scope.url);
-  const model = useMemo(() => restyle(scene, weapon, LENGTHS[weapon] ?? 0.8, textures), [scene, weapon, textures]);
-  const optic = useMemo(() => restyle(scopeScene, weapon, 0.3, textures), [scopeScene, weapon, textures]);
-  useEffect(() => {
-    return () => { const maps = new Set<THREE.Texture>(); for (const object of [model, optic]) object.traverse((node) => { if (node instanceof THREE.Mesh) { const mats = Array.isArray(node.material) ? node.material : [node.material]; mats.forEach((m) => { if (m instanceof THREE.MeshStandardMaterial && m.map) maps.add(m.map); m.dispose(); }); } }); maps.forEach((map) => map.dispose()); };
-  }, [model, optic]);
+// Original alpha silhouettes, with small mechanical details rather than a redesign.
+export default function WeaponModel({ weapon }: { weapon: number; textures?: boolean }) {
+  const palette = useMemo(() => {
+    const css = getComputedStyle(document.documentElement);
+    const token = (name: string) => css.getPropertyValue(name).trim();
+    return { metal: token("--weapon-metal"), grip: token("--weapon-grip"), field: token("--weapon-field"), accent: token("--weapon-accent"), steel: token("--weapon-steel"), lens: token("--weapon-lens") };
+  }, []);
+  const w = WEAPONS[weapon];
+  if (!w) return null;
+  const length = w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return <group name={`weapon-${weapon}`}>
-    <primitive object={model} />
-    {weapon === 4 && <group position={[0, 0.17, -0.38]}><primitive object={optic} /></group>}
+    {w.melee ? <>
+      <mesh position={[0, 0, -0.24]} rotation={[Math.PI / 2, 0, 0]}><coneGeometry args={[0.065, 0.4, 4]} /><meshStandardMaterial color={palette.steel} metalness={0.85} roughness={0.25} /></mesh>
+      <mesh position={[0, 0, -0.02]}><boxGeometry args={[0.18, 0.035, 0.04]} /><meshStandardMaterial color={palette.metal} metalness={0.7} roughness={0.35} /></mesh>
+      <mesh position={[0, 0, 0.08]}><boxGeometry args={[0.065, 0.07, 0.18]} /><meshStandardMaterial color={palette.grip} roughness={0.8} /></mesh>
+      {[0.025, 0.065, 0.105, 0.145].map((z) => <mesh key={z} position={[0, 0, z]}><boxGeometry args={[0.071, 0.075, 0.008]} /><meshStandardMaterial color={palette.metal} roughness={0.85} /></mesh>)}
+    </> : w.rocket ? <>
+      <mesh position={[0, 0, -0.32]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.13, 0.13, 0.85, 12, 1, true]} /><meshStandardMaterial color={palette.field} metalness={0.55} roughness={0.5} side={2} /></mesh>
+      {[-0.73, 0.09].map((z) => <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.13, 0.012, 6, 12]} /><meshStandardMaterial color={palette.metal} metalness={0.75} roughness={0.35} /></mesh>)}
+      <mesh position={[0, -0.16, -0.05]}><boxGeometry args={[0.07, 0.22, 0.1]} /><meshStandardMaterial color={palette.grip} roughness={0.8} /></mesh>
+      <mesh position={[0, 0.16, -0.25]}><boxGeometry args={[0.04, 0.13, 0.06]} /><meshStandardMaterial color={palette.metal} metalness={0.7} roughness={0.3} /></mesh>
+    </> : <>
+      <mesh position={[0, 0, -length / 2]}><boxGeometry args={[0.08, 0.1, length]} /><meshStandardMaterial color={palette.metal} metalness={0.6} roughness={0.4} /></mesh>
+      <mesh position={[0, -0.1, -0.08]}><boxGeometry args={[w.cls === "LMG" ? 0.16 : 0.06, 0.16, w.cls === "LMG" ? 0.16 : 0.08]} /><meshStandardMaterial color={palette.accent} metalness={0.25} roughness={0.55} /></mesh>
+      <mesh position={[0, 0, -length - 0.025]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.025, 0.025, 0.05, 10, 1, true]} /><meshStandardMaterial color={palette.steel} metalness={0.85} roughness={0.3} side={2} /></mesh>
+      <mesh position={[0.041, 0.015, -length * 0.35]}><boxGeometry args={[0.006, 0.025, Math.min(0.11, length / 4)]} /><meshStandardMaterial color={palette.grip} metalness={0.5} roughness={0.5} /></mesh>
+      {weaponSight(weapon) === "scope" && <>
+        <mesh position={[0, 0.1, -0.24]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.22, 10]} /><meshStandardMaterial color={palette.metal} metalness={0.7} roughness={0.3} /></mesh>
+        <mesh position={[0, 0.1, -0.125]} rotation={[Math.PI / 2, 0, 0]}><circleGeometry args={[0.032, 12]} /><meshStandardMaterial color={palette.lens} metalness={0.65} roughness={0.12} side={2} /></mesh>
+        <mesh position={[0.045, 0.1, -0.22]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.016, 0.016, 0.022, 8]} /><meshStandardMaterial color={palette.grip} roughness={0.7} /></mesh>
+      </>}
+    </>}
+    {!w.melee && weaponSight(weapon) === "red-dot" && <mesh position={[0, 0.12, -0.24]}><torusGeometry args={[0.045, 0.012, 6, 12]} /><meshStandardMaterial color={palette.metal} metalness={0.7} roughness={0.3} /></mesh>}
+    {!w.melee && weaponSight(weapon) === "iron" && <mesh position={[0, 0.1, -length + 0.05]}><boxGeometry args={[0.015, 0.04, 0.02]} /><meshStandardMaterial color={palette.steel} metalness={0.7} roughness={0.4} /></mesh>}
   </group>;
 }
