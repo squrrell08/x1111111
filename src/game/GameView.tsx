@@ -36,7 +36,7 @@ function MapMesh({ boxes }: { boxes: Box[] }) {
     <group>
       {boxes.map((b, i) => {
         const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
-        let map = b.kind === "container" ? tex.container[i % 5] : tex[b.kind];
+        let map = b.kind === "container" ? tex.container[i % 5]! : tex[b.kind];
         map = map.clone(); map.needsUpdate = true;
         map.repeat.set(Math.max(sx, sz) / (b.kind === "floor" ? 4 : 3), b.kind === "floor" ? sz / 4 : sy / 3);
         return (
@@ -61,7 +61,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   useFrame((_, rawDt) => {
     const g = game.current;
     const dt = Math.min(rawDt, 0.05);
-    const p = g.fighters[0];
+    const p = g.fighters[0]!;
     // look
     const s = 0.0022 * settings.sens;
     p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
@@ -105,7 +105,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
 
-  const w = WEAPONS[game.current.fighters[0].weapon];
+  const w = WEAPONS[game.current.fighters[0]!.weapon]!;
   const gunLen = w.cls === "Shotgun" ? 0.75 : w.cls === "SMG" ? 0.45 : 0.65;
   return (
     <>
@@ -194,9 +194,9 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { game.current = createGame(); game.current.fighters[0].weapon = loadout; lock(); };
+  const startMatch = () => { game.current = createGame(); game.current.fighters[0]!.weapon = loadout; lock(); };
 
-  const g = game.current, p = g.fighters[0], w = WEAPONS[p.weapon];
+  const g = game.current, p = g.fighters[0]!, w = WEAPONS[p.weapon]!;
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
   const paused = screen !== "playing" || !!g.over;
   if (paused) { /* freeze the sim while in menus */ }
@@ -231,7 +231,7 @@ export default function GameView() {
           <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 font-display">
             <div className="bg-card/80 px-3 py-1 text-lg">{p.kills} <span className="text-muted-foreground text-xs">/ {TUNING.KILLS_TO_WIN}</span></div>
             <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{fmt(TUNING.MATCH_TIME - g.time)}</div>
-            <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0].name} {sorted[0].kills}</div>
+            <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
           </div>
           <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
             {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
@@ -244,7 +244,7 @@ export default function GameView() {
             </div>
           </div>
           <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{p.reloadUntil ? "··" : p.ammo[p.weapon]}<span className="text-xl text-muted-foreground"> / {w.mag}</span></div>
+            <div className="text-5xl">{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></div>
             <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
             <div className="text-xs text-muted-foreground">1–3 swap · R reload · Tab scores</div>
           </div>
@@ -254,7 +254,7 @@ export default function GameView() {
 
       {g.over && (
         <Overlay>
-          <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0]} wins`}</h2>
+          <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
           <Board g={g} inline />
           <button className="btn-primary" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</button>

@@ -88,7 +88,7 @@ const SPAWNS: Vec3[] = [
   { x: -26, y: 0, z: -26 }, { x: 26, y: 0, z: -26 }, { x: -26, y: 0, z: 26 }, { x: 26, y: 8, z: 26 },
   { x: 0, y: 0, z: 26 }, { x: 0, y: 0, z: -26 }, { x: -26, y: 0, z: 0 }, { x: 26, y: 0, z: 0 },
   { x: 0, y: 4.4, z: -10.5 }, { x: 0, y: 0, z: 0 },
-].map((p) => ({ ...p, y: p.y === 8 ? 0 : p.y }));
+].map((p) => ({ ...p, y: p.y === 8 ? 0 : p.y })) as Vec3[];
 
 const BOT_NAMES = ["Rivet", "Kessler", "Spool", "Gantry", "Hex", "Tamsin", "Brace", "Quill", "Ozzy"];
 
@@ -107,7 +107,7 @@ export function createGame(): Game {
   };
   g.fighters.push(newFighter(0, "You"));
   for (let i = 0; i < TUNING.BOT_COUNT; i++) {
-    const f = newFighter(i + 1, BOT_NAMES[i]);
+    const f = newFighter(i + 1, BOT_NAMES[i] ?? `Bot ${i}`);
     f.weapon = i % WEAPONS.length;
     g.fighters.push(f);
   }
@@ -119,7 +119,7 @@ function dist2(a: Vec3, c: Vec3) { return (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + 
 
 export function spawn(g: Game, f: Fighter) {
   // pick the spawn furthest from living enemies
-  let best = g.spawns[0], bestD = -1;
+  let best: Vec3 = g.spawns[0]!, bestD = -1;
   for (const s of g.spawns) {
     let d = Infinity;
     for (const o of g.fighters) if (o !== f && o.alive) d = Math.min(d, dist2(o.pos, s));
@@ -234,14 +234,14 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.pos.y < -20) killFighter(g, f, null);
 
   // weapons
-  const w = WEAPONS[f.weapon];
+  const w = WEAPONS[f.weapon]!;
   if (f.reloadUntil && g.time >= f.reloadUntil) { f.ammo[f.weapon] = w.mag; f.reloadUntil = 0; }
-  if (inp.reload && !f.reloadUntil && f.ammo[f.weapon] < w.mag) f.reloadUntil = g.time + w.reload;
+  if (inp.reload && !f.reloadUntil && f.ammo[f.weapon]! < w.mag) f.reloadUntil = g.time + w.reload;
   const canFire = inp.fire && (w.auto || !f.triggerHeld);
   f.triggerHeld = inp.fire;
   if (canFire && !f.reloadUntil && g.time >= f.nextShot) {
-    if (f.ammo[f.weapon] <= 0) f.reloadUntil = g.time + w.reload;
-    else { f.ammo[f.weapon]--; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); }
+    if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload;
+    else { f.ammo[f.weapon] = f.ammo[f.weapon]! - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); }
   }
 }
 
@@ -302,7 +302,7 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null) {
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
-  if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon].name})` }); }
+  if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon]!.name})` }); }
   else g.feed.push({ t: g.time, text: `${f.name} fell` });
   if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
 }
@@ -313,7 +313,7 @@ function endMatch(g: Game, reason: string) {
 }
 
 function botInput(g: Game, f: Fighter): Input {
-  const player = g.fighters[0];
+  const player = g.fighters[0]!;
   const inp: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
   // find nearest visible enemy
   let target: Fighter | null = null, best = Infinity;
@@ -345,7 +345,7 @@ function botInput(g: Game, f: Fighter): Input {
     f.yaw += Math.atan2(Math.sin(dyaw), Math.cos(dyaw)) * 0.1; f.pitch *= 0.9;
     inp.fwd = 1;
     if (Math.hypot(f.vel.x, f.vel.z) < 2 && f.grounded) inp.jump = true; // stuck: hop
-    if (f.ammo[f.weapon] < WEAPONS[f.weapon].mag / 2) inp.reload = true;
+    if (f.ammo[f.weapon]! < WEAPONS[f.weapon]!.mag / 2) inp.reload = true;
   }
   return inp;
 }
