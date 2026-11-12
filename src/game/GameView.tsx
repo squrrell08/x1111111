@@ -3,6 +3,7 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { createGame, step, WEAPONS, TUNING, type Game, type Input, type Box } from "./sim";
+import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 
 type Settings = { fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number };
 const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4 };
@@ -84,7 +85,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     tilt.current += (targetTilt - tilt.current) * (1 - Math.exp(-10 * dt));
     cam.rotation.set(p.pitch, p.yaw, tilt.current, "YXZ");
 
+    const lerpK = 1 - Math.exp(-12 * dt);
     g.fighters.slice(1).forEach((f, i) => {
+      if (f.remote && f.target) {
+        const tg = f.target;
+        if (Math.hypot(tg.x - f.pos.x, tg.y - f.pos.y, tg.z - f.pos.z) > 5) f.pos = { ...tg };
+        else { f.pos.x += (tg.x - f.pos.x) * lerpK; f.pos.y += (tg.y - f.pos.y) * lerpK; f.pos.z += (tg.z - f.pos.z) * lerpK; }
+      }
       const m = bots.current[i]; if (!m) return;
       m.visible = f.alive; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
     });
@@ -167,7 +174,53 @@ export default function GameView() {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [loadout, setLoadout] = useState(0);
   const [showBoard, setShowBoard] = useState(false);
+  const [name, setName] = useState("Player");
+  const [joinCode, setJoinCode] = useState("");
+  const [netMsg, setNetMsg] = useState("");
+  const [copied, setCopied] = useState(false);
+  const net = useRef<NetSession | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const n = localStorage.getItem("gamma-name");
+    setName(n || `Pilot-${Math.floor(Math.random() * 900 + 100)}`);
+    const room = new URL(window.location.href).searchParams.get("room");
+    if (room) setJoinCode(room.toUpperCase().slice(0, 8));
+    return () => net.current?.close();
+  }, []);
+  useEffect(() => { localStorage.setItem("gamma-name", name); }, [name]);
+
+  const setRoomInUrl = (code: string | null) => {
+    const u = new URL(window.location.href);
+    if (code) u.searchParams.set("room", code); else u.searchParams.delete("room");
+    window.history.replaceState(null, "", u);
+  };
+  const leaveOnline = () => {
+    net.current?.close(); net.current = null; setRoomInUrl(null);
+    game.current = createGame(); setScreen("menu");
+  };
+  const startOnline = (code: string, isPublic: boolean) => {
+    net.current?.close();
+    const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    if (!clean) { setNetMsg("Enter an invite code"); return; }
+    const g = createGame("online", name.trim().slice(0, 16) || "Player");
+    g.fighters[0]!.weapon = loadout;
+    game.current = g;
+    net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
+      setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
+    });
+    setRoomInUrl(clean); setNetMsg(""); lock();
+  };
+  const findMatch = async () => {
+    setNetMsg("Searching for a match…");
+    try { startOnline(await findPublicRoom(), true); }
+    catch { setNetMsg("Couldn't reach matchmaking. Try again."); }
+  };
+  const copyInvite = async () => {
+    if (!net.current) return;
+    const u = new URL(window.location.origin + window.location.pathname); u.searchParams.set("room", net.current.code);
+    try { await navigator.clipboard.writeText(u.toString()); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     const saved = localStorage.getItem("gamma-settings");
@@ -194,7 +247,7 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { game.current = createGame(); game.current.fighters[0]!.weapon = loadout; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame(); game.current.fighters[0]!.weapon = loadout; lock(); };
 
   const g = game.current, p = g.fighters[0]!, w = WEAPONS[p.weapon]!;
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
@@ -203,6 +256,11 @@ export default function GameView() {
   const hitRecent = g.time - g.hitMarkerAt < 0.12;
   const dmgRecent = g.time - g.damageAt < 0.3;
   const speed = Math.hypot(p.vel.x, p.vel.z);
+  const ns = net.current;
+  const timerText = !ns ? fmt(TUNING.MATCH_TIME - g.time)
+    : ns.status !== "connected" ? "Connecting…"
+    : ns.match.status === "waiting" ? `Warm-up · ${ns.roster.length}/${MAX_PLAYERS}`
+    : fmt((ns.match.endsAt - Date.now()) / 1000);
 
   return (
     <div ref={wrap} className="relative h-screen w-screen overflow-hidden bg-background font-sans text-foreground select-none">
@@ -230,9 +288,10 @@ export default function GameView() {
 
           <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 font-display">
             <div className="bg-card/80 px-3 py-1 text-lg">{p.kills} <span className="text-muted-foreground text-xs">/ {TUNING.KILLS_TO_WIN}</span></div>
-            <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{fmt(TUNING.MATCH_TIME - g.time)}</div>
+            <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{timerText}</div>
             <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
           </div>
+          {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">Room {ns.code} · {ns.roster.length}/{MAX_PLAYERS} {ns.isPublic ? "· public" : "· private"}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start. Esc → copy invite link</div> : null}</div>}
           <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
             {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
           </div>
@@ -257,7 +316,14 @@ export default function GameView() {
           <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
           <Board g={g} inline />
-          <button className="btn-primary" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</button>
+          {ns ? (
+            <>
+              <p className="text-sm text-muted-foreground">Next match in {Math.max(0, Math.ceil((ns.match.nextAt - Date.now()) / 1000))}s</p>
+              <button className="btn-ghost" onClick={leaveOnline}>Leave room</button>
+            </>
+          ) : (
+            <button className="btn-primary" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</button>
+          )}
         </Overlay>
       )}
 
@@ -265,7 +331,8 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-4xl uppercase">Paused</h2>
           <button className="btn-primary" onClick={lock}>Resume</button>
-          <button className="btn-ghost" onClick={() => setScreen("menu")}>Quit to menu</button>
+          {ns && <button className="btn-ghost" onClick={copyInvite}>{copied ? "Link copied" : `Copy invite link · ${ns.code}`}</button>}
+          <button className="btn-ghost" onClick={() => (ns ? leaveOnline() : setScreen("menu"))}>{ns ? "Leave room" : "Quit to menu"}</button>
         </Overlay>
       )}
 
@@ -273,7 +340,7 @@ export default function GameView() {
         <div className="absolute inset-0 flex bg-background/85 backdrop-blur-sm">
           <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
             <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
-            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.1 · offline vs bots</p>
+            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.2 · online FFA</p>
             {(["play", "loadout", "store", "settings"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
@@ -283,14 +350,29 @@ export default function GameView() {
             {tab === "play" && (
               <div className="max-w-xl space-y-5">
                 <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
-                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 8 minutes. You vs {TUNING.BOT_COUNT} bots. Online lobbies come in a later build.</p>
+                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 8 minutes. Find a public match, start a private lobby and share its code, or practice against bots.</p>
                 <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
                   <li><b>Space on wall</b> kick off, keep speed</li><li><b>1–3</b> weapons · <b>R</b> reload</li>
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
-                <button className="btn-primary text-2xl" onClick={startMatch}>Deploy</button>
+                <label className="block text-sm">Callsign
+                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2" maxLength={16} value={name} onChange={(e) => setName(e.target.value)} /></label>
+                <div className="space-y-3 border border-border p-4">
+                  <div className="font-display text-lg uppercase">Online · up to {MAX_PLAYERS} players</div>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn-primary text-xl" onClick={findMatch}>Find match</button>
+                    <button className="btn-ghost" onClick={() => startOnline(newRoomCode(), false)}>Create private lobby</button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input className="w-40 border border-input bg-card px-3 py-2 uppercase tracking-widest" placeholder="Invite code" maxLength={8}
+                      value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} />
+                    <button className="btn-ghost" onClick={() => startOnline(joinCode, false)}>Join</button>
+                  </div>
+                  {netMsg && <p className="text-sm text-primary">{netMsg}</p>}
+                </div>
+                <button className="btn-ghost" onClick={startMatch}>Practice offline vs bots</button>
               </div>
             )}
             {tab === "loadout" && (
