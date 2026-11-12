@@ -114,28 +114,32 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
   min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
 });
 
-// Stackyard blockout: original layout. 60x60 yard, service lane along z=0, sorting bridge across x.
+// Two-tier Stackyard: ground courtyard and a connected upper gallery at 6 m.
 export function buildStackyard(): Box[] {
   const m: Box[] = [b(-30, -1, -30, 30, 0, 30, "floor")];
-  m.push(b(-31, 0, -31, 31, 8, -30, "wall"), b(-31, 0, 30, 31, 8, 31, "wall"));
-  m.push(b(-31, 0, -30, -30, 8, 30, "wall"), b(30, 0, -30, 31, 8, 30, "wall"));
-  // container stacks (2.4 wide, 2.6 tall, 6 long)
-  const c = (x: number, z: number, rot: boolean, h = 1) => {
+  m.push(b(-31, 0, -31, 31, 11, -30, "wall"), b(-31, 0, 30, 31, 11, 31, "wall"));
+  m.push(b(-31, 0, -30, -30, 11, 30, "wall"), b(30, 0, -30, 31, 11, 30, "wall"));
+  const c = (x: number, z: number, rot: boolean, y = 0, h = 2.6) => {
     const hx = rot ? 3 : 1.2, hz = rot ? 1.2 : 3;
-    m.push(b(x - hx, 0, z - hz, x + hx, 2.6 * h, z + hz, "container"));
+    m.push(b(x - hx, y, z - hz, x + hx, y + h, z + hz, "container"));
   };
-  c(-20, -18, false, 2); c(-16, -18, false); c(-8, -22, true); c(6, -20, true, 2);
-  c(18, -16, false); c(22, -16, false, 2); c(-22, 6, true); c(-14, 12, false, 2);
-  c(-6, 18, true); c(10, 14, false); c(14, 20, true, 2); c(22, 8, false);
-  c(-24, 22, true); c(2, 8, true); c(-4, -8, true);
-  // long wall-run walls along the service lane
-  m.push(b(-18, 0, -3.5, -6, 5, -3, "wall"), b(6, 0, 3, 18, 5, 3.5, "wall"));
-  // raised sorting bridge with ramps
-  m.push(b(-10, 4, -12, 10, 4.4, -9, "bridge"));
-  m.push(b(-16, 0, -12, -10, 1.4, -9, "bridge"), b(-13, 1.4, -12, -10, 2.8, -9, "bridge"));
-  m.push(b(10, 0, -12, 16, 1.4, -9, "bridge"), b(10, 1.4, -12, 13, 2.8, -9, "bridge"));
-  // control booth
-  m.push(b(20, 0, 20, 27, 3.5, 27, "booth"));
+  // Wide perimeter gallery and central crossing; open underneath.
+  m.push(b(-26, 5.6, -26, -18, 6, 26, "bridge"), b(18, 5.6, -26, 26, 6, 26, "bridge"));
+  m.push(b(-18, 5.6, -26, 18, 6, -18, "bridge"), b(-18, 5.6, 18, 18, 6, 26, "bridge"));
+  m.push(b(-18, 5.6, -8, 18, 6, -4, "bridge"));
+  // Two opposing stair lanes: each rise is within the simulation's step-up limit.
+  for (const x of [-14, 14]) for (let i = 0; i < 15; i++) {
+    m.push(b(x - 2, 0, 6 + i * 0.8, x + 2, (i + 1) * 0.4, 6 + (i + 1) * 0.8, "bridge"));
+  }
+  // Structural pillars and wall-run lanes.
+  for (const x of [-22, 22]) for (const z of [-22, 0, 22]) m.push(b(x - 0.5, 0, z - 0.5, x + 0.5, 5.6, z + 0.5, "booth"));
+  m.push(b(-11, 0, -1, -3, 4.8, -0.6, "wall"), b(3, 0, 0.6, 11, 4.8, 1, "wall"));
+  c(-9, -14, true); c(9, -14, true); c(-6, 10, false); c(6, 10, false);
+  c(-23, 10, false); c(23, -10, false); c(0, 23, true);
+  // Waist-high cover upstairs leaves room to circle and shoot across the courtyard.
+  c(-22, -12, false, 6, 1.2); c(22, 12, false, 6, 1.2);
+  c(-8, -22, true, 6, 1.2); c(8, 22, true, 6, 1.2);
+  c(0, -6, true, 6, 1.2);
   return m;
 }
 
@@ -174,10 +178,11 @@ export type NetEvent =
   | { type: "death"; killer: string | null; weapon: string };
 
 const SPAWNS: Vec3[] = [
-  { x: -26, y: 0, z: -26 }, { x: 26, y: 0, z: -26 }, { x: -26, y: 0, z: 26 }, { x: 26, y: 8, z: 26 },
-  { x: 0, y: 0, z: 26 }, { x: 0, y: 0, z: -26 }, { x: -26, y: 0, z: 0 }, { x: 26, y: 0, z: 0 },
-  { x: 0, y: 4.4, z: -10.5 }, { x: 0, y: 0, z: 0 },
-].map((p) => ({ ...p, y: p.y === 8 ? 0 : p.y })) as Vec3[];
+  { x: -27, y: 0, z: -27 }, { x: 27, y: 0, z: -27 }, { x: -27, y: 0, z: 27 }, { x: 27, y: 0, z: 27 },
+  { x: 0, y: 0, z: -14 }, { x: 0, y: 0, z: 14 },
+  { x: -22, y: 6, z: -24 }, { x: 22, y: 6, z: 24 },
+  { x: 0, y: 6, z: -22 }, { x: -8, y: 6, z: 22 },
+];
 
 const BOT_NAMES = ["Rivet", "Kessler", "Spool", "Gantry", "Hex", "Tamsin", "Brace", "Quill", "Ozzy"];
 

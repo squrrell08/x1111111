@@ -14,3 +14,5 @@
 - [x] Test Stim rules and verify saved selection and gadget activation in practice.
 - [x] Lower movement and grapple caps to 30 m/s; add keyboard/mouse aim and shoot bindings and aiming sights for every weapon.
 - [x] Test caps, aiming and bindings; verify saved controls and iron/red-dot/scoped aiming in practice.
+- [x] Replace Stackyard with two connected playable levels, stairs, upper cover and safe spawns on both floors.
+- [x] Test stair access and both-floor collisions/spawns; verify the arena visually in practice.

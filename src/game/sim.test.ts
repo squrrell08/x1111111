@@ -1,6 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+describe("two-level Stackyard", () => {
+  it("has safe, supported spawns on exactly two floors in both modes", () => {
+    for (const mode of ["bots", "online"] as const) {
+      const g = createGame(mode);
+      expect([...new Set(g.spawns.map((p) => p.y))].sort()).toEqual([0, 6]);
+      for (const p of g.spawns) {
+        expect(g.boxes.some((bx) => bx.max.y === p.y && p.x > bx.min.x && p.x < bx.max.x && p.z > bx.min.z && p.z < bx.max.z)).toBe(true);
+        expect(g.boxes.some((bx) => p.x + TUNING.RADIUS > bx.min.x && p.x - TUNING.RADIUS < bx.max.x && p.z + TUNING.RADIUS > bx.min.z && p.z - TUNING.RADIUS < bx.max.z && p.y + TUNING.HEIGHT > bx.min.y && p.y < bx.max.y)).toBe(false);
+      }
+    }
+  });
+  it("lets players walk up both stair lanes to the upper floor without jumping", () => {
+    for (const x of [-14, 14]) {
+      const g = createGame("online"), p = g.fighters[0];
+      if (!p) throw new Error("Missing player");
+      p.pos = { x, y: 0.0001, z: 4 }; p.yaw = Math.PI; p.grounded = true;
+      for (let i = 0; i < 120; i++) { g.time += 0.016; stepFighter(g, p, { ...idle, fwd: 1 }, 0.016); }
+      expect(p.pos.z).toBeGreaterThan(18); expect(p.pos.y).toBeCloseTo(6, 2);
+    }
+  });
+  it("keeps the ground passage underneath the gallery open and supports players above it", () => {
+    const g = createGame("online"), p = g.fighters[0];
+    if (!p) throw new Error("Missing player");
+    for (const y of [0, 6]) {
+      p.pos = { x: -22, y: y + 0.0001, z: 5 }; p.vel = { x: 0, y: 0, z: 0 };
+      for (let i = 0; i < 20; i++) stepFighter(g, p, idle, 0.016);
+      expect(p.pos.y).toBeCloseTo(y, 2); expect(p.grounded).toBe(true);
+    }
+  });
+});
 describe("three-slot loadout", () => {
   it("equips exactly one primary, one secondary, and melee in practice and online", () => {
     for (const mode of ["bots", "online"] as const) {
@@ -267,7 +297,7 @@ describe("grapple", () => {
     const g = createGame("bots", "Pilot");
     const p = g.fighters[0]!;
     g.fighters.length = 1;
-    p.pos = { x: 0, y: 0, z: 22 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = Math.PI; p.pitch = 0.3; p.grounded = true;
+    p.pos = { x: 0, y: 0, z: 14 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = Math.PI; p.pitch = 0.3; p.grounded = true;
     stepFighter(g, p, { ...idle, grapple: true }, 0.016);
     expect(p.grapple).not.toBeNull();
     const startY = p.pos.y;
