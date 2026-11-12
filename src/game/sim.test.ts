@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, type Input } from "./sim";
+import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, nextMap, resetRound, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
 describe("two-level Stackyard", () => {
   it("has safe, supported spawns on exactly two floors in both modes", () => {
@@ -341,14 +341,14 @@ describe("Stim gadget", () => {
     stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, gadget: true }, 0);
     expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(32);
   });
-  it("boosts running speed by 15% for 4 seconds without exceeding the 30 m/s cap", () => {
+  it("buffs speed by 35% for 6 seconds without exceeding the 30 m/s cap", () => {
     const { g, p } = arena(); equipGadget(p, "stim");
-    stepFighter(g, p, { ...idle, gadget: true, fwd: 1 }, 0); expect(p.stimUntil).toBe(4);
+    stepFighter(g, p, { ...idle, gadget: true, fwd: 1 }, 0); expect(p.stimUntil).toBe(6);
     p.grounded = true; stepFighter(g, p, { ...idle, fwd: 1 }, 1);
-    expect(Math.abs(p.vel.z)).toBeCloseTo(10.35, 2);
+    expect(Math.abs(p.vel.z)).toBeCloseTo(12.15, 2);
     p.vel = { x: 60, y: 0, z: 60 }; p.grounded = false;
     stepFighter(g, p, idle, 0); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(30);
-    g.time = 4; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true;
+    g.time = 6; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true;
     stepFighter(g, p, { ...idle, fwd: 1 }, 1); expect(Math.abs(p.vel.z)).toBeCloseTo(9, 2);
     equipGadget(p, "none"); expect(p.stimUntil).toBe(0);
   });
@@ -373,5 +373,58 @@ describe("30 m/s movement cap", () => {
     stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(p.vel.x).toBeGreaterThan(25);
     p.vel = { x: 60, y: 0, z: 0 };
     stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeLessThanOrEqual(30);
+  });
+});
+
+describe("sprinting", () => {
+  it("sprints forward at 14 m/s, stacks Stim to 18.9 m/s, and returns to walking on release", () => {
+    for (const mode of ["bots", "online"] as const) {
+      const { g, p } = arena(); g.mode = mode;
+      stepFighter(g, p, { ...idle, fwd: 1, sprint: true }, 0.5);
+      expect(p.sprinting).toBe(true); expect(Math.abs(p.vel.z)).toBeCloseTo(14, 1);
+      equipGadget(p, "stim"); p.grounded = true; p.vel.z = 0;
+      stepFighter(g, p, { ...idle, fwd: 1, sprint: true, gadget: true }, 0.5);
+      expect(Math.abs(p.vel.z)).toBeCloseTo(18.9, 1); expect(p.stimReadyAt).toBe(15);
+      equipGadget(p, "none");
+      for (let i = 0; i < 100; i++) stepFighter(g, p, { ...idle, fwd: 1 }, 0.05);
+      expect(p.sprinting).toBe(false); expect(Math.abs(p.vel.z)).toBeCloseTo(9, 1);
+    }
+  });
+  it("does not sprint backwards, sideways, stationary, or while sliding", () => {
+    for (const input of [{ fwd: -1 }, { right: 1 }, {}, { fwd: 1, slide: true }]) {
+      const { g, p } = arena();
+      stepFighter(g, p, { ...idle, sprint: true, ...input }, 0);
+      expect(p.sprinting).toBe(false);
+    }
+  });
+});
+
+describe("map rotation", () => {
+  it("alternates the original and two-level arenas on every completed round", () => {
+    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("gallery");
+    for (const mode of ["bots", "online"] as const) {
+      const g = createGame(mode, "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
+      const p = g.fighters[0]; if (!p) throw new Error("Missing player");
+      p.kills = 20; p.stimReadyAt = 99; g.time = 50;
+      g.over = { winners: ["Pilot"], reason: "Kill limit reached" };
+      g.rockets.push({ pos: { ...p.pos }, dir: { x: 0, y: 0, z: -1 }, by: p, weapon: 9, remaining: 20 });
+      const gallery = g.boxes;
+      resetRound(g, nextMap(g.mapId));
+      expect(g.mapId).toBe("classic"); expect(g.boxes).not.toEqual(gallery);
+      expect(g.boxes).toContainEqual({ min: { x: -10, y: 4, z: -12 }, max: { x: 10, y: 4.4, z: -9 }, kind: "bridge" });
+      expect(g.time).toBe(0); expect(g.over).toBeNull(); expect(g.rockets).toHaveLength(0);
+      expect(p.kills).toBe(0); expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(0);
+      expect(p.loadout).toEqual({ primary: 5, secondary: 9, melee: 3 }); expect(p.gadget).toBe("stim");
+      resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
+    }
+  });
+  it("has unobstructed supported spawn points on both maps", () => {
+    for (const map of ["classic", "gallery"] as const) {
+      const g = createGame("online", "Pilot", undefined, undefined, map);
+      for (const p of g.spawns) {
+        expect(g.boxes.some((bx) => bx.max.y === p.y && p.x > bx.min.x && p.x < bx.max.x && p.z > bx.min.z && p.z < bx.max.z)).toBe(true);
+        expect(g.boxes.some((bx) => p.x + TUNING.RADIUS > bx.min.x && p.x - TUNING.RADIUS < bx.max.x && p.z + TUNING.RADIUS > bx.min.z && p.z - TUNING.RADIUS < bx.max.z && p.y + TUNING.HEIGHT > bx.min.y && p.y < bx.max.y)).toBe(false);
+      }
+    }
   });
 });
