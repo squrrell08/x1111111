@@ -10,3 +10,5 @@
 - [x] Raise the movement and grapple speed caps to 45 meters per second.
 - [x] Add a saved Gadget selection in Settings: Grapple or None; allow grappling only when equipped.
 - [x] Test speed limits and gadget eligibility; verify Settings selection persists and reaches practice play.
+- [x] Move gadget selection into Loadout; add Stim with full healing, a temporary speed boost and a 15-second cooldown.
+- [x] Test Stim rules and verify saved selection and gadget activation in practice.

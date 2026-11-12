@@ -35,5 +35,5 @@ use the editor.
 - Loadout eligibility and equipped-slot restrictions live in the pure simulation; input maps slot keys to weapon IDs so online snapshots retain stable weapon IDs.
 - Append weapons without reordering IDs; projectile travel, swept collisions and cover-aware splash stay in the pure simulation and use existing shooter-owned hit events online.
 - Sniper scope eligibility/FOV and self-blast jump tuning live in the simulation; the scene maps held right mouse to camera zoom and reticle while self-blast velocity uses existing player snapshots online.
-- Gadget eligibility and movement caps stay in the pure simulation; Settings persists the gadget separately from weapon slots and supplies it to practice and online matches so unequipped gadgets cannot activate.
+- Gadget eligibility, healing, cooldowns and movement caps stay in the pure simulation; Loadout selects the gadget, persisted separately from weapon slots, and supplies it to practice and online matches. The existing rebindable gadget input activates whichever gadget is equipped.
 - Strip editor DOM source attributes from the game scene's transformed module; Three.js rejects dashed DOM attributes on its objects.
