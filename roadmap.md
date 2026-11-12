@@ -4,4 +4,6 @@
 - [x] Test slot restrictions and verify saved selection, practice switching, and online lobby equipment.
 - [x] Add more primary and secondary weapons, including a projectile rocket launcher with splash damage.
 - [x] Test the expanded roster and rocket combat; verify saved selection, weapon switching, firing and reload in practice.
+- [x] Add hold-to-scope sniper aiming and self-blast rocket jumping.
+- [x] Test scope eligibility and rocket launch momentum; verify scoped firing, zoom release, weapon swap and pause reset in game.
 - [x] Test combat and movement rules; verify loadout, sliding, slide-jumping, knife swings, and weapon switching in practice. Two-player online combat remains unverified.

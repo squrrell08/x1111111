@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, weaponForSlot, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, weaponForSlot, isScoped, aimingFov, type Loadout, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -10,7 +10,7 @@ type Settings = { fov: number; sens: number; crossColor: string; crossSize: numb
 const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4 };
 
 const keys = new Set<string>();
-const mouse = { dx: 0, dy: 0, down: false };
+const mouse = { dx: 0, dy: 0, down: false, aim: false };
 
 function stripeTexture(base: string, stripe: string, ribs: boolean) {
   const c = document.createElement("canvas"); c.width = c.height = 128;
@@ -68,7 +68,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const dt = Math.min(rawDt, 0.05);
     const p = g.fighters[0]!;
     // look
-    const s = 0.0022 * settings.sens;
+    const s = 0.0022 * settings.sens * (isScoped(p, mouse.aim) ? TUNING.SCOPE_SENS : 1);
     p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
     mouse.dx = mouse.dy = 0;
     const k = (c: string) => (keys.has(c) ? 1 : 0);
@@ -81,7 +81,9 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     step(g, inp, dt);
 
     const cam = camera as THREE.PerspectiveCamera;
-    if (cam.fov !== settings.fov) { cam.fov = settings.fov; cam.updateProjectionMatrix(); }
+    const fov = aimingFov(p, mouse.aim, settings.fov);
+    if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    gl.domElement.dataset['aimFov'] = String(fov);
     eyeHeight.current += ((p.sliding ? TUNING.SLIDE_EYE : TUNING.EYE) - eyeHeight.current) * (1 - Math.exp(-18 * dt));
     cam.position.set(p.pos.x, p.pos.y + eyeHeight.current, p.pos.z);
     const targetTilt = p.wallNormal ? (() => {
@@ -135,7 +137,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         held.position.set(0.28 - swing * 0.12, -0.26 - bob - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
         held.rotation.z = melee ? -swing * 0.5 : 0;
       }
-      gun.current.visible = p.alive;
+      gun.current.visible = p.alive && !isScoped(p, mouse.aim);
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
@@ -294,17 +296,20 @@ export default function GameView() {
     const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; keys.add(e.code); if (e.code === "Tab") { e.preventDefault(); setShowBoard(true); } if (e.code === "Space" || e.code.startsWith("Control")) e.preventDefault(); };
     const ku = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") setShowBoard(false); };
     const mm = (e: MouseEvent) => { if (document.pointerLockElement) { mouse.dx += e.movementX; mouse.dy += e.movementY; } };
-    const md = (e: MouseEvent) => { if (e.button === 0 && document.pointerLockElement) mouse.down = true; };
-    const mu = (e: MouseEvent) => { if (e.button === 0) mouse.down = false; };
-    const pl = () => { if (!document.pointerLockElement) { mouse.down = false; keys.clear(); setScreen((s) => (s === "playing" ? "paused" : s)); } };
+    const md = (e: MouseEvent) => { if (!document.pointerLockElement) return; if (e.button === 0) mouse.down = true; if (e.button === 2) { e.preventDefault(); mouse.aim = true; } };
+    const mu = (e: MouseEvent) => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.aim = false; };
+    const cm = (e: MouseEvent) => { if (document.pointerLockElement) e.preventDefault(); };
+    const pl = () => { if (!document.pointerLockElement) { mouse.down = false; mouse.aim = false; keys.clear(); setScreen((s) => (s === "playing" ? "paused" : s)); } };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     window.addEventListener("mousemove", mm); window.addEventListener("mousedown", md); window.addEventListener("mouseup", mu);
     document.addEventListener("pointerlockchange", pl);
+    window.addEventListener("contextmenu", cm);
     const iv = setInterval(() => force((n) => n + 1), 100);
     return () => {
       window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
       window.removeEventListener("mousemove", mm); window.removeEventListener("mousedown", md); window.removeEventListener("mouseup", mu);
       document.removeEventListener("pointerlockchange", pl); clearInterval(iv);
+      window.removeEventListener("contextmenu", cm);
     };
   }, []);
 
@@ -323,6 +328,7 @@ export default function GameView() {
   const dmgRecent = g.time - g.damageAt < 0.3;
   const speed = Math.hypot(p.vel.x, p.vel.z);
   const ns = net.current;
+  const scoped = screen === "playing" && !g.over && isScoped(p, mouse.aim);
   const timerText = !ns ? fmt(TUNING.MATCH_TIME - g.time)
     : ns.status !== "connected" ? "Connecting…"
     : ns.match.status === "waiting" ? `Warm-up · ${ns.roster.length}/${MAX_PLAYERS}`
@@ -338,8 +344,9 @@ export default function GameView() {
       {screen === "playing" && !g.over && (
         <>
           {/* crosshair */}
+          {scoped && <div className="scope-overlay" aria-label="Sniper scope"><div className="scope-lens"><div className="scope-reticle-horizontal" /><div className="scope-reticle-vertical" /><div className="scope-center" /></div></div>}
           <div className="pointer-events-none absolute left-1/2 top-1/2">
-            {[[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
+            {!scoped && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
               <div key={i} className="absolute" style={{
                 background: settings.crossColor, boxShadow: "0 0 0 1px rgba(0,0,0,.6)",
                 width: x ? settings.crossSize : 2, height: y ? settings.crossSize : 2,

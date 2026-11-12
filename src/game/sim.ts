@@ -31,6 +31,11 @@ export const TUNING = {
   MATCH_TIME: 8 * 60,
   RESPAWN_TIME: 2,
   BOT_COUNT: 5,
+  SCOPE_FOV: 25,
+  SCOPE_SENS: 0.25,
+  ROCKET_JUMP_IMPULSE: 20,
+  ROCKET_JUMP_UP_SCALE: 1.2,
+  ROCKET_SELF_DAMAGE: 0.45,
 };
 
 export type Weapon = {
@@ -66,6 +71,13 @@ export function normalizeLoadout(value: unknown): Loadout {
 export function weaponForSlot(f: Fighter, slot: number): number | null {
   const key = LOADOUT_SLOTS[slot];
   return key ? f.loadout[key] : null;
+}
+
+export function isScoped(f: Fighter, aimHeld: boolean) {
+  return aimHeld && f.alive && !f.reloadUntil && WEAPONS[f.weapon]?.cls === "Sniper rifle";
+}
+export function aimingFov(f: Fighter, aimHeld: boolean, normalFov: number) {
+  return isScoped(f, aimHeld) ? TUNING.SCOPE_FOV : normalFov;
 }
 
 const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, kind: Box["kind"]): Box => ({
@@ -497,7 +509,16 @@ export function stepRockets(g: Game, dt: number) {
       if (f !== direct && d >= w.rocket.radius) continue;
       if (f !== direct && d > 0.001 && rayWorld(g, r.pos, { x: delta.x / d, y: delta.y / d, z: delta.z / d }, d) < d - 0.01) continue;
       const amount = f === direct ? w.damage : w.damage * (1 - d / w.rocket.radius);
-      damage(g, f, r.by, amount, r.weapon);
+      const self = f === r.by;
+      damage(g, f, r.by, amount * (self ? TUNING.ROCKET_SELF_DAMAGE : 1), r.weapon);
+      if (self && f.alive) {
+        const impulse = TUNING.ROCKET_JUMP_IMPULSE * (1 - d / w.rocket.radius);
+        const length = Math.max(d, 0.001);
+        f.vel.x += delta.x / length * impulse;
+        f.vel.y += delta.y / length * impulse * TUNING.ROCKET_JUMP_UP_SCALE;
+        f.vel.z += delta.z / length * impulse;
+        f.grounded = false; f.wallNormal = null; f.wallTime = 0;
+      }
     }
     return false;
   });
