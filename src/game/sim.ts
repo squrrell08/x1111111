@@ -257,8 +257,8 @@ export function resetRound(g: Game, mapId: MapId) {
   g.hitMarkerAt = -1; g.damageAt = -1;
   for (const f of g.fighters) {
     f.kills = 0; f.deaths = 0; f.stimReadyAt = 0; f.nextShot = 0; f.triggerHeld = false;
-    f.jumpHeld = false; f.jumpsLeft = 1; f.grounded = false; f.wallTime = 0; f.goal = undefined; f.thinkAt = 0;
-    if (f.remote) { f.alive = false; f.target = undefined; }
+    f.jumpHeld = false; f.jumpsLeft = 1; f.grounded = false; f.wallTime = 0; delete f.goal; f.thinkAt = 0;
+    if (f.remote) { f.alive = false; delete f.target; }
     else { f.weapon = f.loadout.primary; spawn(g, f); }
   }
 }
