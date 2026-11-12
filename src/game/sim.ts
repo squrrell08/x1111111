@@ -1,0 +1,364 @@
+// Pure game rules: no React, no three.js.
+export type Vec3 = { x: number; y: number; z: number };
+export type Box = { min: Vec3; max: Vec3; kind: "floor" | "container" | "wall" | "bridge" | "booth" };
+
+export const TUNING = {
+  GRAVITY: 24,
+  WALK_SPEED: 9,
+  AIR_ACCEL: 18,
+  GROUND_ACCEL: 70,
+  GROUND_DRAG: 10,
+  JUMP_V: 8.5,
+  DOUBLE_JUMP_V: 8,
+  WALLRUN_MIN_SPEED: 6,
+  WALLRUN_GRAVITY: 3,
+  WALLRUN_MAX_TIME: 1.6,
+  WALLRUN_BOOST: 1.08,
+  WALLJUMP_OUT: 7,
+  WALLJUMP_UP: 8,
+  RADIUS: 0.4,
+  HEIGHT: 1.8,
+  EYE: 1.6,
+  MAX_SPEED: 22,
+  KILLS_TO_WIN: 20,
+  MATCH_TIME: 8 * 60,
+  RESPAWN_TIME: 2,
+  BOT_COUNT: 5,
+};
+
+export type Weapon = {
+  name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
+  spread: number; pellets: number; auto: boolean; range: number;
+};
+export const WEAPONS: Weapon[] = [
+  { name: "Aster-16", cls: "Assault rifle", damage: 24, rpm: 650, mag: 30, reload: 1.4, spread: 0.012, pellets: 1, auto: true, range: 120 },
+  { name: "Pulse-9", cls: "SMG", damage: 16, rpm: 950, mag: 36, reload: 1.1, spread: 0.028, pellets: 1, auto: true, range: 60 },
+  { name: "Breaker-12", cls: "Shotgun", damage: 14, rpm: 90, mag: 6, reload: 1.8, spread: 0.07, pellets: 9, auto: false, range: 30 },
+];
+
+const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, kind: Box["kind"]): Box => ({
+  min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
+});
+
+// Stackyard blockout: original layout. 60x60 yard, service lane along z=0, sorting bridge across x.
+export function buildStackyard(): Box[] {
+  const m: Box[] = [b(-30, -1, -30, 30, 0, 30, "floor")];
+  m.push(b(-31, 0, -31, 31, 8, -30, "wall"), b(-31, 0, 30, 31, 8, 31, "wall"));
+  m.push(b(-31, 0, -30, -30, 8, 30, "wall"), b(30, 0, -30, 31, 8, 30, "wall"));
+  // container stacks (2.4 wide, 2.6 tall, 6 long)
+  const c = (x: number, z: number, rot: boolean, h = 1) => {
+    const hx = rot ? 3 : 1.2, hz = rot ? 1.2 : 3;
+    m.push(b(x - hx, 0, z - hz, x + hx, 2.6 * h, z + hz, "container"));
+  };
+  c(-20, -18, false, 2); c(-16, -18, false); c(-8, -22, true); c(6, -20, true, 2);
+  c(18, -16, false); c(22, -16, false, 2); c(-22, 6, true); c(-14, 12, false, 2);
+  c(-6, 18, true); c(10, 14, false); c(14, 20, true, 2); c(22, 8, false);
+  c(-24, 22, true); c(2, 8, true); c(-4, -8, true);
+  // long wall-run walls along the service lane
+  m.push(b(-18, 0, -3.5, -6, 5, -3, "wall"), b(6, 0, 3, 18, 5, 3.5, "wall"));
+  // raised sorting bridge with ramps
+  m.push(b(-10, 4, -12, 10, 4.4, -9, "bridge"));
+  m.push(b(-16, 0, -12, -10, 1.4, -9, "bridge"), b(-13, 1.4, -12, -10, 2.8, -9, "bridge"));
+  m.push(b(10, 0, -12, 16, 1.4, -9, "bridge"), b(10, 1.4, -12, 13, 2.8, -9, "bridge"));
+  // control booth
+  m.push(b(20, 0, 20, 27, 3.5, 27, "booth"));
+  return m;
+}
+
+export type Input = { fwd: number; right: number; jump: boolean; fire: boolean; reload: boolean; weapon: number | null };
+
+export type Fighter = {
+  id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
+  hp: number; alive: boolean; respawnAt: number; kills: number; deaths: number;
+  grounded: boolean; jumpsLeft: number; jumpHeld: boolean;
+  wallNormal: Vec3 | null; wallTime: number;
+  weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
+  // bot brain
+  goal?: Vec3; thinkAt?: number;
+};
+
+export type Hit = { t: number; from: Vec3; to: Vec3; byPlayer: boolean };
+export type Game = {
+  time: number; boxes: Box[]; fighters: Fighter[]; tracers: Hit[];
+  feed: { t: number; text: string }[]; over: null | { winners: string[]; reason: string };
+  hitMarkerAt: number; damageAt: number; spawns: Vec3[];
+};
+
+const SPAWNS: Vec3[] = [
+  { x: -26, y: 0, z: -26 }, { x: 26, y: 0, z: -26 }, { x: -26, y: 0, z: 26 }, { x: 26, y: 8, z: 26 },
+  { x: 0, y: 0, z: 26 }, { x: 0, y: 0, z: -26 }, { x: -26, y: 0, z: 0 }, { x: 26, y: 0, z: 0 },
+  { x: 0, y: 4.4, z: -10.5 }, { x: 0, y: 0, z: 0 },
+].map((p) => ({ ...p, y: p.y === 8 ? 0 : p.y }));
+
+const BOT_NAMES = ["Rivet", "Kessler", "Spool", "Gantry", "Hex", "Tamsin", "Brace", "Quill", "Ozzy"];
+
+function newFighter(id: number, name: string): Fighter {
+  return {
+    id, name, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0,
+    hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
+    wallNormal: null, wallTime: 0, weapon: 0, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
+  };
+}
+
+export function createGame(): Game {
+  const g: Game = {
+    time: 0, boxes: buildStackyard(), fighters: [], tracers: [], feed: [], over: null,
+    hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS,
+  };
+  g.fighters.push(newFighter(0, "You"));
+  for (let i = 0; i < TUNING.BOT_COUNT; i++) {
+    const f = newFighter(i + 1, BOT_NAMES[i]);
+    f.weapon = i % WEAPONS.length;
+    g.fighters.push(f);
+  }
+  g.fighters.forEach((f) => spawn(g, f));
+  return g;
+}
+
+function dist2(a: Vec3, c: Vec3) { return (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; }
+
+export function spawn(g: Game, f: Fighter) {
+  // pick the spawn furthest from living enemies
+  let best = g.spawns[0], bestD = -1;
+  for (const s of g.spawns) {
+    let d = Infinity;
+    for (const o of g.fighters) if (o !== f && o.alive) d = Math.min(d, dist2(o.pos, s));
+    d += Math.random() * 40;
+    if (d > bestD) { bestD = d; best = s; }
+  }
+  f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
+  f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
+  f.yaw = Math.atan2(-best.x, -best.z) + Math.PI; // face map center
+}
+
+function overlaps(p: Vec3, bx: Box) {
+  const r = TUNING.RADIUS;
+  return p.x + r > bx.min.x && p.x - r < bx.max.x && p.z + r > bx.min.z && p.z - r < bx.max.z &&
+    p.y + TUNING.HEIGHT > bx.min.y && p.y < bx.max.y;
+}
+
+/** Moves along one axis and resolves collisions. Returns collision normal sign (0 if none). */
+function moveAxis(g: Game, f: Fighter, axis: "x" | "y" | "z", d: number): number {
+  f.pos[axis] += d;
+  let hit = 0;
+  for (const bx of g.boxes) {
+    if (!overlaps(f.pos, bx)) continue;
+    // step-up for small ledges when moving horizontally
+    if (axis !== "y" && bx.max.y - f.pos.y <= 0.45 && f.grounded) {
+      const old = f.pos.y; f.pos.y = bx.max.y;
+      if (g.boxes.some((o) => overlaps(f.pos, o))) f.pos.y = old; else continue;
+    }
+    const r = axis === "y" ? 0 : TUNING.RADIUS;
+    if (d > 0) { f.pos[axis] = bx.min[axis] - (axis === "y" ? TUNING.HEIGHT : r) - 1e-4; hit = -1; }
+    else { f.pos[axis] = bx.max[axis] + r + 1e-4; hit = 1; }
+  }
+  return hit;
+}
+
+export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
+  const T = TUNING;
+  if (inp.weapon !== null && inp.weapon !== f.weapon && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; }
+  const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
+  // forward = -z rotated by yaw
+  let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
+  const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
+
+  const hs = Math.hypot(f.vel.x, f.vel.z);
+  if (f.grounded) {
+    const tx = wx * T.WALK_SPEED, tz = wz * T.WALK_SPEED;
+    if (hs > T.WALK_SPEED + 0.5 && wl > 0) {
+      // keep momentum from wall runs, bleed slowly
+      const k = Math.exp(-2.5 * dt); f.vel.x = f.vel.x * k + tx * (1 - k); f.vel.z = f.vel.z * k + tz * (1 - k);
+    } else {
+      const k = 1 - Math.exp(-T.GROUND_DRAG * dt);
+      f.vel.x += (tx - f.vel.x) * k; f.vel.z += (tz - f.vel.z) * k;
+    }
+  } else {
+    f.vel.x += wx * T.AIR_ACCEL * dt; f.vel.z += wz * T.AIR_ACCEL * dt;
+    const s = Math.hypot(f.vel.x, f.vel.z), cap = Math.max(T.WALK_SPEED, hs);
+    if (s > cap) { f.vel.x *= cap / s; f.vel.z *= cap / s; }
+  }
+
+  // jumping
+  const pressed = inp.jump && !f.jumpHeld; f.jumpHeld = inp.jump;
+  if (pressed) {
+    if (f.grounded) { f.vel.y = T.JUMP_V; f.grounded = false; }
+    else if (f.wallNormal) {
+      const n = f.wallNormal;
+      f.vel.x = f.vel.x * T.WALLRUN_BOOST + n.x * T.WALLJUMP_OUT; f.vel.z = f.vel.z * T.WALLRUN_BOOST + n.z * T.WALLJUMP_OUT;
+      f.vel.y = T.WALLJUMP_UP; f.wallNormal = null; f.jumpsLeft = 1; f.wallTime = -0.3;
+    } else if (f.jumpsLeft > 0) {
+      f.jumpsLeft--; f.vel.y = T.DOUBLE_JUMP_V;
+      if (wl > 0) { const s = Math.max(Math.hypot(f.vel.x, f.vel.z), T.WALK_SPEED); f.vel.x = wx * s; f.vel.z = wz * s; }
+    }
+  }
+
+  // gravity (reduced while wall running)
+  const wallRunning = !!f.wallNormal && f.wallTime < T.WALLRUN_MAX_TIME;
+  if (wallRunning) { f.vel.y = Math.max(f.vel.y - T.WALLRUN_GRAVITY * dt, -1); f.wallTime += dt; }
+  else f.vel.y -= T.GRAVITY * dt;
+
+  const s = Math.hypot(f.vel.x, f.vel.z);
+  if (s > T.MAX_SPEED) { f.vel.x *= T.MAX_SPEED / s; f.vel.z *= T.MAX_SPEED / s; }
+
+  // integrate
+  const hx = moveAxis(g, f, "x", f.vel.x * dt);
+  const hz = moveAxis(g, f, "z", f.vel.z * dt);
+  const prevVy = f.vel.y;
+  const hy = moveAxis(g, f, "y", f.vel.y * dt);
+  f.grounded = hy === 1 && prevVy <= 0;
+  if (hy !== 0) f.vel.y = 0;
+  if (f.grounded) { f.jumpsLeft = 1; f.wallNormal = null; f.wallTime = 0; }
+
+  // wall detection: airborne, moving fast, side contact
+  if (!f.grounded) {
+    let n: Vec3 | null = null;
+    if (hx) { n = { x: hx, y: 0, z: 0 }; f.vel.x = 0; }
+    else if (hz) { n = { x: 0, y: 0, z: hz }; f.vel.z = 0; }
+    else if (f.wallNormal) {
+      // still touching? probe toward wall
+      const p = { x: f.pos.x - f.wallNormal.x * 0.1, y: f.pos.y, z: f.pos.z - f.wallNormal.z * 0.1 };
+      if (g.boxes.some((bx) => overlaps(p, bx))) n = f.wallNormal;
+    }
+    const along = Math.hypot(f.vel.x, f.vel.z);
+    if (n && along >= T.WALLRUN_MIN_SPEED * 0.6 && f.wallTime >= 0) {
+      if (!f.wallNormal) { f.vel.y = Math.max(f.vel.y, 1.5); }
+      f.wallNormal = n;
+      // preserve momentum along the wall
+      const sp = Math.max(along, hs);
+      const dx = f.vel.x / (along || 1), dz = f.vel.z / (along || 1);
+      f.vel.x = dx * sp; f.vel.z = dz * sp;
+    } else if (!n) { f.wallNormal = null; if (f.wallTime < 0) f.wallTime = Math.min(0, f.wallTime + dt); }
+    else f.wallNormal = null;
+  }
+  if (f.pos.y < -20) killFighter(g, f, null);
+
+  // weapons
+  const w = WEAPONS[f.weapon];
+  if (f.reloadUntil && g.time >= f.reloadUntil) { f.ammo[f.weapon] = w.mag; f.reloadUntil = 0; }
+  if (inp.reload && !f.reloadUntil && f.ammo[f.weapon] < w.mag) f.reloadUntil = g.time + w.reload;
+  const canFire = inp.fire && (w.auto || !f.triggerHeld);
+  f.triggerHeld = inp.fire;
+  if (canFire && !f.reloadUntil && g.time >= f.nextShot) {
+    if (f.ammo[f.weapon] <= 0) f.reloadUntil = g.time + w.reload;
+    else { f.ammo[f.weapon]--; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); }
+  }
+}
+
+export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + TUNING.EYE, z: f.pos.z }; }
+export function aimDir(f: Fighter): Vec3 {
+  const cp = Math.cos(f.pitch);
+  return { x: -Math.sin(f.yaw) * cp, y: Math.sin(f.pitch), z: -Math.cos(f.yaw) * cp };
+}
+
+function rayBox(o: Vec3, d: Vec3, mn: Vec3, mx: Vec3): number {
+  let t0 = 0, t1 = Infinity;
+  for (const a of ["x", "y", "z"] as const) {
+    if (Math.abs(d[a]) < 1e-9) { if (o[a] < mn[a] || o[a] > mx[a]) return Infinity; continue; }
+    let ta = (mn[a] - o[a]) / d[a], tb = (mx[a] - o[a]) / d[a];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return Infinity;
+  }
+  return t0;
+}
+
+export function rayWorld(g: Game, o: Vec3, d: Vec3, max: number) {
+  let t = max;
+  for (const bx of g.boxes) { const h = rayBox(o, d, bx.min, bx.max); if (h < t) t = h; }
+  return t;
+}
+
+function fire(g: Game, f: Fighter, w: Weapon) {
+  const o = eye(f), base = aimDir(f);
+  const moving = Math.hypot(f.vel.x, f.vel.z) > 1 || !f.grounded;
+  const spread = w.spread * (f.id === 0 ? 1 : 2.2) * (moving ? 1.25 : 1);
+  for (let p = 0; p < w.pellets; p++) {
+    const d = { x: base.x + (Math.random() - 0.5) * 2 * spread, y: base.y + (Math.random() - 0.5) * 2 * spread, z: base.z + (Math.random() - 0.5) * 2 * spread };
+    const l = Math.hypot(d.x, d.y, d.z); d.x /= l; d.y /= l; d.z /= l;
+    let t = rayWorld(g, o, d, w.range), target: Fighter | null = null, head = false;
+    for (const e of g.fighters) {
+      if (e === f || !e.alive) continue;
+      const r = TUNING.RADIUS;
+      const h = rayBox(o, d, { x: e.pos.x - r, y: e.pos.y, z: e.pos.z - r }, { x: e.pos.x + r, y: e.pos.y + TUNING.HEIGHT, z: e.pos.z + r });
+      if (h < t) { t = h; target = e; head = o.y + d.y * h > e.pos.y + 1.45; }
+    }
+    const to = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
+    if (p === 0) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
+    if (target) {
+      const falloff = t > w.range * 0.5 ? 0.7 : 1;
+      damage(g, target, f, w.damage * falloff * (head ? 1.5 : 1));
+    }
+  }
+}
+
+function damage(g: Game, target: Fighter, by: Fighter, amt: number) {
+  if (!target.alive) return;
+  target.hp -= amt;
+  if (by.id === 0) g.hitMarkerAt = g.time;
+  if (target.id === 0) g.damageAt = g.time;
+  if (target.hp <= 0) killFighter(g, target, by);
+}
+
+function killFighter(g: Game, f: Fighter, by: Fighter | null) {
+  f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
+  if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${WEAPONS[by.weapon].name})` }); }
+  else g.feed.push({ t: g.time, text: `${f.name} fell` });
+  if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
+}
+
+function endMatch(g: Game, reason: string) {
+  const top = Math.max(...g.fighters.map((f) => f.kills));
+  g.over = { winners: g.fighters.filter((f) => f.kills === top).map((f) => f.name), reason };
+}
+
+function botInput(g: Game, f: Fighter): Input {
+  const player = g.fighters[0];
+  const inp: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+  // find nearest visible enemy
+  let target: Fighter | null = null, best = Infinity;
+  const o = eye(f);
+  for (const e of g.fighters) {
+    if (e === f || !e.alive) continue;
+    const ep = eye(e); const d = Math.sqrt(dist2(o, ep));
+    if (d > 45 || d >= best) continue;
+    const dir = { x: (ep.x - o.x) / d, y: (ep.y - o.y) / d, z: (ep.z - o.z) / d };
+    if (rayWorld(g, o, dir, d) < d - 0.5) continue;
+    // bots prefer the player a bit
+    best = e === player ? d * 0.8 : d; target = e;
+  }
+  if (!f.goal || (f.thinkAt ?? 0) < g.time || dist2(f.pos, f.goal) < 4) {
+    f.goal = { x: (Math.random() - 0.5) * 52, y: 0, z: (Math.random() - 0.5) * 52 };
+    f.thinkAt = g.time + 4 + Math.random() * 4;
+  }
+  if (target) {
+    const ep = eye(target);
+    const dx = ep.x - o.x, dz = ep.z - o.z, dy = ep.y - o.y - 0.2;
+    const desiredYaw = Math.atan2(-dx, -dz), desiredPitch = Math.atan2(dy, Math.hypot(dx, dz));
+    let dyaw = desiredYaw - f.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    f.yaw += dyaw * 0.08; f.pitch += (desiredPitch - f.pitch) * 0.08;
+    inp.fire = Math.abs(dyaw) < 0.12 && Math.random() < 0.7;
+    inp.right = Math.sin(g.time * 1.3 + f.id) > 0 ? 1 : -1; inp.fwd = best > 15 ? 1 : 0;
+  } else {
+    const dx = f.goal.x - f.pos.x, dz = f.goal.z - f.pos.z;
+    const dyaw = Math.atan2(-dx, -dz) - f.yaw;
+    f.yaw += Math.atan2(Math.sin(dyaw), Math.cos(dyaw)) * 0.1; f.pitch *= 0.9;
+    inp.fwd = 1;
+    if (Math.hypot(f.vel.x, f.vel.z) < 2 && f.grounded) inp.jump = true; // stuck: hop
+    if (f.ammo[f.weapon] < WEAPONS[f.weapon].mag / 2) inp.reload = true;
+  }
+  return inp;
+}
+
+export function step(g: Game, playerInput: Input, dt: number) {
+  if (g.over) return;
+  g.time += dt;
+  for (const f of g.fighters) {
+    if (!f.alive) { if (g.time >= f.respawnAt) spawn(g, f); continue; }
+    stepFighter(g, f, f.id === 0 ? playerInput : botInput(g, f), dt);
+    if (g.over) return;
+  }
+  g.tracers = g.tracers.filter((t) => g.time - t.t < 0.08);
+  g.feed = g.feed.filter((x) => g.time - x.t < 5);
+  if (g.time >= TUNING.MATCH_TIME) endMatch(g, "Time limit");
+}
