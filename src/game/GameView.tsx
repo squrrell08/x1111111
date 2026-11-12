@@ -6,9 +6,20 @@ import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
-type Settings = { fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
+const ACTIONS = [
+  ["forward", "Move forward"], ["back", "Move back"], ["left", "Strafe left"], ["right", "Strafe right"],
+  ["jump", "Jump"], ["slide", "Slide"], ["grapple", "Grapple"], ["reload", "Reload"],
+  ["slot1", "Primary"], ["slot2", "Secondary"], ["slot3", "Melee"], ["scoreboard", "Scoreboard"],
+] as const;
+type Action = (typeof ACTIONS)[number][0];
+type Binds = Record<Action, string>;
+const DEFAULT_BINDS: Binds = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", jump: "Space", slide: "ControlLeft",
+  grapple: "KeyQ", reload: "KeyR", slot1: "Digit1", slot2: "Digit2", slot3: "Digit3", scoreboard: "Tab" };
+const keyLabel = (c: string) => c.replace(/^Key/, "").replace(/^Digit/, "").replace(/Left$|Right$/, (m) => ` ${m[0]}`).replace(/^Control/, "Ctrl");
+let binds: Binds = { ...DEFAULT_BINDS };
+type Settings = { binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
   shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean };
-const DEFAULTS: Settings = { fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
+const DEFAULTS: Settings = { binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
   shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true };
 const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
@@ -66,6 +77,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const rockets = useRef<(THREE.Group | null)[]>([]);
   const blasts = useRef<(THREE.Mesh | null)[]>([]);
   const gun = useRef<THREE.Group>(null);
+  const rope = useRef<THREE.Mesh>(null);
   const ready = useRef(false);
   const tilt = useRef(0);
   const eyeHeight = useRef(TUNING.EYE);
@@ -78,12 +90,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const s = 0.0022 * settings.sens * (isScoped(p, mouse.aim) ? TUNING.SCOPE_SENS : 1);
     p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
     mouse.dx = mouse.dy = 0;
-    const k = (c: string) => (keys.has(c) ? 1 : 0);
-    const num = ["Digit1", "Digit2", "Digit3"].findIndex((c) => keys.has(c));
+    const b = settings.binds, on = (a: Action) => keys.has(b[a]), k = (a: Action) => (on(a) ? 1 : 0);
+    const num = (["slot1", "slot2", "slot3"] as const).findIndex(on);
     const inp: Input = {
-      fwd: k("KeyW") - k("KeyS"), right: k("KeyD") - k("KeyA"), jump: keys.has("Space"),
-      fire: mouse.down, reload: keys.has("KeyR"), weapon: weaponForSlot(p, num),
-      slide: keys.has("ControlLeft") || keys.has("ControlRight"),
+      fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
+      fire: mouse.down, reload: on("reload"), weapon: weaponForSlot(p, num),
+      slide: on("slide"), grapple: on("grapple"),
     };
     step(g, inp, dt);
 
@@ -117,6 +129,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const a = new THREE.Vector3(t.from.x, t.from.y, t.from.z), b = new THREE.Vector3(t.to.x, t.to.y, t.to.z);
       m.position.copy(a).lerp(b, 0.5); m.scale.set(1, 1, a.distanceTo(b)); m.lookAt(b);
     });
+    if (rope.current) {
+      rope.current.visible = !!p.grapple;
+      if (p.grapple) {
+        const a = new THREE.Vector3(p.pos.x, p.pos.y + eyeHeight.current - 0.35, p.pos.z), b2 = new THREE.Vector3(p.grapple.x, p.grapple.y, p.grapple.z);
+        rope.current.position.copy(a).lerp(b2, 0.5); rope.current.scale.set(1, 1, a.distanceTo(b2)); rope.current.lookAt(b2);
+      }
+    }
     rockets.current.forEach((m, i) => {
       if (!m) return;
       const r = g.rockets[i]; m.visible = !!r;
@@ -196,6 +215,10 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
           <sphereGeometry args={[1, 16, 12]} /><meshBasicMaterial color={CONTAINER_COLORS[2]} transparent opacity={0.7} depthWrite={false} />
         </mesh>
       ))}
+      <mesh ref={rope} visible={false}>
+        <boxGeometry args={[0.03, 0.03, 1]} />
+        <meshBasicMaterial color="#2b2b2b" />
+      </mesh>
       <group ref={gun}>
         <group>
           {w.melee ? <>
@@ -295,13 +318,31 @@ export default function GameView() {
 
   useEffect(() => {
     const saved = localStorage.getItem("gamma-settings");
-    if (saved) try { setSettings({ ...DEFAULTS, ...JSON.parse(saved) }); } catch { /* ignore */ }
+    if (saved) try { const v = JSON.parse(saved); setSettings({ ...DEFAULTS, ...v, binds: { ...DEFAULT_BINDS, ...v.binds } }); } catch { /* ignore */ }
   }, []);
-  useEffect(() => { localStorage.setItem("gamma-settings", JSON.stringify(settings)); }, [settings]);
+  useEffect(() => { localStorage.setItem("gamma-settings", JSON.stringify(settings)); binds = settings.binds; }, [settings]);
+  const rebinding = useRef<Action | null>(null);
+  const [listening, setListening] = useState<Action | null>(null);
+  useEffect(() => {
+    if (!listening) return;
+    rebinding.current = listening;
+    const kd = (e: KeyboardEvent) => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code !== "Escape") setSettings((s) => {
+        const nb = { ...s.binds };
+        const clash = (Object.keys(nb) as Action[]).find((a) => a !== listening && nb[a] === e.code);
+        if (clash) nb[clash] = nb[listening]; // swap so no two actions share a key
+        nb[listening] = e.code; return { ...s, binds: nb };
+      });
+      setListening(null);
+    };
+    window.addEventListener("keydown", kd, true);
+    return () => { window.removeEventListener("keydown", kd, true); rebinding.current = null; };
+  }, [listening]);
 
   useEffect(() => {
-    const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; keys.add(e.code); if (e.code === "Tab") { e.preventDefault(); setShowBoard(true); } if (e.code === "Space" || e.code.startsWith("Control")) e.preventDefault(); };
-    const ku = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") setShowBoard(false); };
+    const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (rebinding.current) return; keys.add(e.code); if (e.code === binds.scoreboard) { e.preventDefault(); setShowBoard(true); } if (document.pointerLockElement && Object.values(binds).includes(e.code)) e.preventDefault(); };
+    const ku = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === binds.scoreboard) setShowBoard(false); };
     const mm = (e: MouseEvent) => { if (document.pointerLockElement) { mouse.dx += e.movementX; mouse.dy += e.movementY; } };
     const md = (e: MouseEvent) => { if (!document.pointerLockElement) return; if (e.button === 0) mouse.down = true; if (e.button === 2) { e.preventDefault(); mouse.aim = true; } };
     const mu = (e: MouseEvent) => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.aim = false; };
@@ -437,7 +478,7 @@ export default function GameView() {
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
                   <li><b>Space on wall</b> kick off, keep speed</li><li><b>1 / 2 / 3</b> primary / secondary / melee</li>
-                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>3 · Mouse</b> knife strike</li>
+                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>Hold Q</b> grapple</li><li><b>3 · Mouse</b> knife strike</li>
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
                 <label className="block text-sm">Callsign
@@ -491,6 +532,17 @@ export default function GameView() {
                 <Slider label="Crosshair gap" min={0} max={16} step={1} value={settings.crossGap} onChange={(v) => setSettings({ ...settings, crossGap: v })} />
                 <label className="flex items-center justify-between text-sm">Crosshair color
                   <input type="color" value={settings.crossColor} onChange={(e) => setSettings({ ...settings, crossColor: e.target.value })} /></label>
+                <h3 className="font-display text-xl uppercase pt-2">Keybinds</h3>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+                  {ACTIONS.map(([a, label]) => (
+                    <label key={a} className="flex items-center justify-between text-sm">{label}
+                      <button type="button" aria-label={`Rebind ${label}`} onClick={() => setListening(a)}
+                        className={`w-24 border px-2 py-1 font-display uppercase ${listening === a ? "bg-primary text-primary-foreground" : "bg-card"}`}>
+                        {listening === a ? "Press key" : keyLabel(settings.binds[a])}</button>
+                    </label>
+                  ))}
+                </div>
+                <button className="btn-ghost" onClick={() => setSettings({ ...settings, binds: DEFAULT_BINDS })}>Reset keybinds</button>
                 <h3 className="font-display text-xl uppercase pt-2">Graphics</h3>
                 <Toggle label="Shadows" value={settings.shadows} onChange={(v) => setSettings({ ...settings, shadows: v })} />
                 <Toggle label="Textures" value={settings.textures} onChange={(v) => setSettings({ ...settings, textures: v })} />
