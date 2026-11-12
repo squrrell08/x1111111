@@ -102,7 +102,7 @@ export function weaponSight(weapon: number): Sight {
   if (w?.cls === "Assault rifle" || w?.cls === "SMG" || w?.cls === "LMG") return "red-dot";
   return "iron";
 }
-export function isAiming(f: Fighter, aimHeld: boolean) { return aimHeld && f.alive && !f.reloadUntil && !!WEAPONS[f.weapon]; }
+export function isAiming(f: Fighter, aimHeld: boolean) { return aimHeld && f.alive && !f.reloadUntil && weaponSight(f.weapon) === "scope"; }
 export function isScoped(f: Fighter, aimHeld: boolean) { return isAiming(f, aimHeld) && weaponSight(f.weapon) === "scope"; }
 export function aimingFov(f: Fighter, aimHeld: boolean, normalFov: number) {
   if (!isAiming(f, aimHeld)) return normalFov;
