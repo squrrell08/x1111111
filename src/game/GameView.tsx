@@ -1,8 +1,9 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import WeaponModel from "./WeaponModel";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -163,8 +164,6 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
 
-  const w = WEAPONS[game.current.fighters[0]!.weapon]!;
-  const gunLen = w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
@@ -187,10 +186,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
             <boxGeometry args={[0.5, 0.14, 0.12]} />
             <meshStandardMaterial color="#1b1d20" emissive="#ffd23f" emissiveIntensity={0.6} />
           </mesh>
-          <mesh position={[0.3, 1.1, -0.4]}>
-            <boxGeometry args={[0.08, 0.1, 0.6]} />
-            <meshStandardMaterial color="#222" />
-          </mesh>
+          <group position={[0.3, 1.1, -0.3]} scale={0.65}><Suspense fallback={null}><WeaponModel weapon={f.weapon} /></Suspense></group>
         </group>
       ))}
       {Array.from({ length: 16 }).map((_, i) => (
@@ -216,39 +212,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       </mesh>
       <group ref={gun}>
         <group>
-          {w.melee ? <>
-            <mesh position={[0, 0, -0.24]} rotation={[Math.PI / 2, 0, 0]}>
-              <coneGeometry args={[0.065, 0.4, 4]} />
-              <meshStandardMaterial metalness={0.85} roughness={0.25} />
-            </mesh>
-            <mesh position={[0, 0, -0.02]}>
-              <boxGeometry args={[0.18, 0.035, 0.04]} />
-              <meshStandardMaterial metalness={0.7} roughness={0.35} />
-            </mesh>
-            <mesh position={[0, 0, 0.08]}>
-              <boxGeometry args={[0.065, 0.07, 0.18]} />
-              <meshStandardMaterial color={CONTAINER_COLORS[4] ?? CONTAINER_COLORS[0] ?? "gray"} roughness={0.8} />
-            </mesh>
-          </> : w.rocket ? <>
-            <mesh position={[0, 0, -0.32]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.13, 0.13, 0.85, 12, 1, true]} />
-              <meshStandardMaterial color={CONTAINER_COLORS[3]} metalness={0.55} roughness={0.5} side={THREE.DoubleSide} />
-            </mesh>
-            <mesh position={[0, -0.16, -0.05]}><boxGeometry args={[0.07, 0.22, 0.1]} /><meshStandardMaterial metalness={0.5} roughness={0.4} /></mesh>
-            <mesh position={[0, 0.16, -0.25]}><boxGeometry args={[0.04, 0.13, 0.06]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>
-          </> : <>
-          <mesh position={[0, 0, -gunLen / 2]}>
-            <boxGeometry args={[0.08, 0.1, gunLen]} />
-            <meshStandardMaterial color="#2a2d31" metalness={0.6} roughness={0.4} />
-          </mesh>
-          <mesh position={[0, -0.1, -0.08]}>
-            <boxGeometry args={[w.cls === "LMG" ? 0.16 : 0.06, 0.16, w.cls === "LMG" ? 0.16 : 0.08]} />
-            <meshStandardMaterial color="#d9a21b" />
-          </mesh>
-          {(w.cls === "Sniper rifle" || w.cls === "Marksman rifle") && <mesh position={[0, 0.1, -0.24]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.22, 10]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
-          </>}
-          {!w.melee && weaponSight(game.current.fighters[0]?.weapon ?? 0) === "red-dot" && <mesh position={[0, 0.12, -0.24]}><torusGeometry args={[0.045, 0.012, 6, 12]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
-          {!w.melee && weaponSight(game.current.fighters[0]?.weapon ?? 0) === "iron" && <mesh position={[0, 0.1, -gunLen + 0.05]}><boxGeometry args={[0.015, 0.04, 0.02]} /><meshStandardMaterial metalness={0.7} roughness={0.4} /></mesh>}
+          <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} /></Suspense>
         </group>
       </group>
     </>
@@ -274,6 +238,19 @@ export default function GameView() {
   const practiceMap = useRef<MapId>("gallery");
   const completedPractice = useRef<Game | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const tools = {
+      get state() { return game.current; },
+      finishRound: () => { game.current.over = { winners: [game.current.fighters[0]?.name ?? "You"], reason: "Kill limit reached" }; force((n) => n + 1); },
+      map: (map: MapId) => { if (map in MAP_NAMES) { resetRound(game.current, map); practiceMap.current = map; force((n) => n + 1); } },
+      weapon: (id: number) => { const player = game.current.fighters[0]; if (player && WEAPONS[id]) { player.weapon = id; force((n) => n + 1); } },
+      sim: (seconds: number) => { for (let i = 0; i < Math.min(seconds, 600) * 60; i++) step(game.current, { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null }, 1 / 60); force((n) => n + 1); },
+    };
+    Object.assign(window, { __game: tools });
+    return () => { Reflect.deleteProperty(window, "__game"); };
+  }, []);
 
   useEffect(() => {
     const savedLoadout = localStorage.getItem("gamma-loadout");
