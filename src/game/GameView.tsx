@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -88,7 +88,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
       fire: on("shoot"), reload: on("reload"), weapon: weaponForSlot(p, num),
-      slide: on("slide"), gadget: on("grapple"),
+      slide: on("slide"), gadget: on("grapple"), sprint: on("sprint") && !isAiming(p, aimHeld),
     };
     step(g, inp, dt);
 
@@ -271,6 +271,8 @@ export default function GameView() {
   const [netMsg, setNetMsg] = useState("");
   const [copied, setCopied] = useState(false);
   const net = useRef<NetSession | null>(null);
+  const practiceMap = useRef<MapId>("gallery");
+  const completedPractice = useRef<Game | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
