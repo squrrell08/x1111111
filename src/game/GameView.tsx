@@ -24,7 +24,7 @@ function stripeTexture(base: string, stripe: string, ribs: boolean) {
   return t;
 }
 
-const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"];
+const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"] as const;
 
 function MapMesh({ boxes }: { boxes: Box[] }) {
   const tex = useMemo(() => ({
@@ -56,6 +56,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const { camera, gl } = useThree();
   const bots = useRef<(THREE.Group | null)[]>([]);
   const tracers = useRef<(THREE.Mesh | null)[]>([]);
+  const rockets = useRef<(THREE.Group | null)[]>([]);
+  const blasts = useRef<(THREE.Mesh | null)[]>([]);
   const gun = useRef<THREE.Group>(null);
   const ready = useRef(false);
   const tilt = useRef(0);
@@ -106,9 +108,24 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const a = new THREE.Vector3(t.from.x, t.from.y, t.from.z), b = new THREE.Vector3(t.to.x, t.to.y, t.to.z);
       m.position.copy(a).lerp(b, 0.5); m.scale.set(1, 1, a.distanceTo(b)); m.lookAt(b);
     });
+    rockets.current.forEach((m, i) => {
+      if (!m) return;
+      const r = g.rockets[i]; m.visible = !!r;
+      if (!r) return;
+      m.position.set(r.pos.x, r.pos.y, r.pos.z);
+      m.lookAt(r.pos.x + r.dir.x, r.pos.y + r.dir.y, r.pos.z + r.dir.z);
+    });
+    blasts.current.forEach((m, i) => {
+      if (!m) return;
+      const e = g.explosions[i]; m.visible = !!e;
+      if (!e) return;
+      const age = Math.max(0, (g.time - e.t) / 0.35);
+      m.position.set(e.pos.x, e.pos.y, e.pos.z); m.scale.setScalar(e.radius * (0.2 + age * 0.8));
+      (m.material as THREE.MeshBasicMaterial).opacity = (1 - age) * 0.7;
+    });
     if (gun.current) {
       gun.current.position.copy(cam.position); gun.current.quaternion.copy(cam.quaternion);
-      const kick = Math.max(0, p.nextShot - g.time) * 2;
+      const kick = Math.min(0.25, Math.max(0, p.nextShot - g.time)) * 2;
       const bob = Math.sin(g.time * 12) * 0.015 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9) * (p.grounded ? 1 : 0);
       const reloadDip = p.reloadUntil ? 0.25 : 0;
       const held = gun.current.children[0];
@@ -124,7 +141,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   });
 
   const w = WEAPONS[game.current.fighters[0]!.weapon]!;
-  const gunLen = w.cls === "Shotgun" ? 0.75 : w.cls === "SMG" ? 0.45 : 0.65;
+  const gunLen = w.cls === "Sniper rifle" ? 0.95 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
@@ -159,6 +176,17 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
           <meshBasicMaterial color="#ffe08a" transparent opacity={0.8} />
         </mesh>
       ))}
+      {Array.from({ length: 16 }).map((_, i) => (
+        <group key={`rocket-${i}`} ref={(el) => { rockets.current[i] = el; }} visible={false}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.07, 0.25, 4, 8]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>
+          <mesh position={[0, 0, -0.22]}><sphereGeometry args={[0.1, 8, 8]} /><meshBasicMaterial color={CONTAINER_COLORS[2]} /></mesh>
+        </group>
+      ))}
+      {Array.from({ length: 16 }).map((_, i) => (
+        <mesh key={`blast-${i}`} ref={(el) => { blasts.current[i] = el; }} visible={false}>
+          <sphereGeometry args={[1, 16, 12]} /><meshBasicMaterial color={CONTAINER_COLORS[2]} transparent opacity={0.7} depthWrite={false} />
+        </mesh>
+      ))}
       <group ref={gun}>
         <group>
           {w.melee ? <>
@@ -174,15 +202,23 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
               <boxGeometry args={[0.065, 0.07, 0.18]} />
               <meshStandardMaterial color={CONTAINER_COLORS[4] ?? CONTAINER_COLORS[0] ?? "gray"} roughness={0.8} />
             </mesh>
+          </> : w.rocket ? <>
+            <mesh position={[0, 0, -0.32]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.13, 0.13, 0.85, 12, 1, true]} />
+              <meshStandardMaterial color={CONTAINER_COLORS[3]} metalness={0.55} roughness={0.5} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, -0.16, -0.05]}><boxGeometry args={[0.07, 0.22, 0.1]} /><meshStandardMaterial metalness={0.5} roughness={0.4} /></mesh>
+            <mesh position={[0, 0.16, -0.25]}><boxGeometry args={[0.04, 0.13, 0.06]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>
           </> : <>
           <mesh position={[0, 0, -gunLen / 2]}>
             <boxGeometry args={[0.08, 0.1, gunLen]} />
             <meshStandardMaterial color="#2a2d31" metalness={0.6} roughness={0.4} />
           </mesh>
           <mesh position={[0, -0.1, -0.08]}>
-            <boxGeometry args={[0.06, 0.16, 0.08]} />
+            <boxGeometry args={[w.cls === "LMG" ? 0.16 : 0.06, 0.16, w.cls === "LMG" ? 0.16 : 0.08]} />
             <meshStandardMaterial color="#d9a21b" />
           </mesh>
+          {(w.cls === "Sniper rifle" || w.cls === "Marksman rifle") && <mesh position={[0, 0.1, -0.24]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.22, 10]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
           </>}
         </group>
       </group>
@@ -423,6 +459,7 @@ export default function GameView() {
                           className={`flex h-auto min-h-24 w-full flex-col items-start gap-2 whitespace-normal rounded-none border px-4 py-3 text-left ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
                           <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped</span>}</span>
                           <span className="text-xs text-muted-foreground">{wp.cls} · {wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag`}</span>
+                          {!wp.melee && <span className="text-xs text-muted-foreground">{wp.rocket ? `${wp.rocket.radius} m blast · ${wp.rocket.speed} m/s` : `${wp.auto ? "Automatic" : "Single fire"} · ${wp.rpm} rpm`} · {wp.reload}s reload</span>}
                         </Button>;
                       })}
                     </div>
