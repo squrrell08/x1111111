@@ -297,7 +297,7 @@ describe("grapple", () => {
     const g = createGame("bots", "Pilot");
     const p = g.fighters[0]!;
     g.fighters.length = 1;
-    p.pos = { x: 0, y: 0, z: 22 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = Math.PI; p.pitch = 0.3; p.grounded = true;
+    p.pos = { x: 0, y: 0, z: 14 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = Math.PI; p.pitch = 0.3; p.grounded = true;
     stepFighter(g, p, { ...idle, grapple: true }, 0.016);
     expect(p.grapple).not.toBeNull();
     const startY = p.pos.y;
