@@ -1,3 +1,5 @@
 - [x] Add a one-hit-kill knife to loadout and combat, including online hit events.
 - [x] Add sliding with momentum carry and visible stance.
+- [ ] Equip exactly one primary, one secondary, and melee; persist selection and restrict switching in practice and online.
+- [ ] Test slot restrictions and verify the loadout-to-match flow.
 - [x] Test combat and movement rules; verify loadout, sliding, slide-jumping, knife swings, and weapon switching in practice. Two-player online combat remains unverified.

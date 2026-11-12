@@ -32,4 +32,5 @@ use the editor.
 - Game rules live in `src/game/sim.ts` (plain TS, no React/three); `GameView.tsx` only renders and feeds input — keeps physics testable and tweakable via `TUNING`.
 - Online play (`src/game/net.ts`) is client-authoritative over Cloud realtime: shooter decides hits, each client owns its deaths, lowest presence id runs the match clock; matchmaking goes only through `matchmake`/`room_heartbeat` RPCs (rooms table has no client access) — no game server exists on the platform.
 - Stance and melee rules stay in the pure simulation; broadcast stance with player snapshots so remote rendering and hitboxes agree.
+- Loadout eligibility and equipped-slot restrictions live in the pure simulation; input maps slot keys to weapon IDs so online snapshots retain stable weapon IDs.
 - Strip editor DOM source attributes from the game scene's transformed module; Three.js rejects dashed DOM attributes on its objects.

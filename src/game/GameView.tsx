@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, type Game, type Input, type Box } from "./sim";
+import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, weaponForSlot, type Loadout, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -70,10 +70,10 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
     mouse.dx = mouse.dy = 0;
     const k = (c: string) => (keys.has(c) ? 1 : 0);
-    const num = ["Digit1", "Digit2", "Digit3", "Digit4"].findIndex((c) => keys.has(c));
+    const num = ["Digit1", "Digit2", "Digit3"].findIndex((c) => keys.has(c));
     const inp: Input = {
       fwd: k("KeyW") - k("KeyS"), right: k("KeyD") - k("KeyA"), jump: keys.has("Space"),
-      fire: mouse.down, reload: keys.has("KeyR"), weapon: num >= 0 ? num : null,
+      fire: mouse.down, reload: keys.has("KeyR"), weapon: weaponForSlot(p, num),
       slide: keys.has("ControlLeft") || keys.has("ControlRight"),
     };
     step(g, inp, dt);
@@ -198,7 +198,7 @@ export default function GameView() {
   const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
   const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings">("play");
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
-  const [loadout, setLoadout] = useState(0);
+  const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
   const [showBoard, setShowBoard] = useState(false);
   const [name, setName] = useState("Player");
   const [joinCode, setJoinCode] = useState("");
@@ -208,6 +208,8 @@ export default function GameView() {
   const wrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const savedLoadout = localStorage.getItem("gamma-loadout");
+    if (savedLoadout) try { setLoadout(normalizeLoadout(JSON.parse(savedLoadout))); } catch { /* use default loadout */ }
     const n = localStorage.getItem("gamma-name");
     setName(n || `Pilot-${Math.floor(Math.random() * 900 + 100)}`);
     const room = new URL(window.location.href).searchParams.get("room");
@@ -228,8 +230,7 @@ export default function GameView() {
     net.current?.close();
     const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
     if (!clean) { setNetMsg("Enter an invite code"); return; }
-    const g = createGame("online", name.trim().slice(0, 16) || "Player");
-    g.fighters[0]!.weapon = loadout;
+    const g = createGame("online", name.trim().slice(0, 16) || "Player", loadout);
     game.current = g;
     net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
@@ -272,7 +273,11 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame(); game.current.fighters[0]!.weapon = loadout; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout); lock(); };
+  const selectWeapon = (slot: keyof Loadout, id: number) => {
+    const next = normalizeLoadout({ ...loadout, [slot]: id });
+    setLoadout(next); localStorage.setItem("gamma-loadout", JSON.stringify(next));
+  };
 
   const g = game.current, p = g.fighters[0]!, w = WEAPONS[p.weapon]!;
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
@@ -330,7 +335,9 @@ export default function GameView() {
           <div className="absolute bottom-6 right-6 text-right font-display">
             <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></>}</div>
             <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
-            <div className="text-xs text-muted-foreground">1–4 swap · {w.melee ? "LMB strike" : "R reload"} · Ctrl slide</div>
+            <div className="mt-2 flex flex-wrap justify-end gap-3" aria-label="Equipped weapons">
+              {LOADOUT_SLOTS.map((slot, i) => <span key={slot} className={`border-b-2 py-1 text-xs ${p.weapon === p.loadout[slot] ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{i + 1} · {WEAPONS[p.loadout[slot]]?.name}</span>)}
+            </div>
           </div>
           {showBoard && <Board g={g} />}
         </>
@@ -379,8 +386,8 @@ export default function GameView() {
                 <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
-                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1–4</b> weapons · <b>R</b> reload</li>
-                  <li><b>Ctrl</b> slide</li><li><b>4 · Mouse</b> knife strike</li>
+                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1 / 2 / 3</b> primary / secondary / melee</li>
+                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>3 · Mouse</b> knife strike</li>
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
                 <label className="block text-sm">Callsign
@@ -404,12 +411,22 @@ export default function GameView() {
             {tab === "loadout" && (
               <div className="max-w-2xl space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
-                {WEAPONS.map((wp, i) => (
-                  <Button variant="ghost" key={wp.name} onClick={() => setLoadout(i)} aria-pressed={loadout === i}
-                    className={`flex h-auto min-h-20 w-full items-center justify-between gap-3 whitespace-normal rounded-none border px-4 py-3 text-left ${loadout === i ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
-                    <div><div className="font-display text-xl uppercase">{wp.name}</div><div className="text-xs text-muted-foreground">{wp.cls}</div></div>
-                    <div className="text-right text-xs text-muted-foreground">{wp.melee ? "One-hit kill · 2.4 m" : <>{wp.damage}{wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · {wp.rpm} rpm · {wp.mag} mag</>}</div>
-                  </Button>
+                {LOADOUT_SLOTS.map((slot, index) => (
+                  <section key={slot} className="space-y-2 border-t border-border pt-4" aria-label={slot}>
+                    <h3 className="flex items-center justify-between font-display text-lg uppercase"><span>{slot}</span><span className="text-sm text-muted-foreground">{String(index + 1).padStart(2, "0")}</span></h3>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {SLOT_WEAPONS[slot].map((id) => {
+                        const wp = WEAPONS[id];
+                        if (!wp) return null;
+                        const selected = loadout[slot] === id;
+                        return <Button variant="ghost" key={id} onClick={() => selectWeapon(slot, id)} aria-pressed={selected}
+                          className={`flex h-auto min-h-24 w-full flex-col items-start gap-2 whitespace-normal rounded-none border px-4 py-3 text-left ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
+                          <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped</span>}</span>
+                          <span className="text-xs text-muted-foreground">{wp.cls} · {wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag`}</span>
+                        </Button>;
+                      })}
+                    </div>
+                  </section>
                 ))}
               </div>
             )}
