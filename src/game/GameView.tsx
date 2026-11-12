@@ -172,7 +172,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
             </mesh>
             <mesh position={[0, 0, 0.08]}>
               <boxGeometry args={[0.065, 0.07, 0.18]} />
-              <meshStandardMaterial color={CONTAINER_COLORS[4]} roughness={0.8} />
+              <meshStandardMaterial color={CONTAINER_COLORS[4] ?? CONTAINER_COLORS[0] ?? "gray"} roughness={0.8} />
             </mesh>
           </> : <>
           <mesh position={[0, 0, -gunLen / 2]}>
