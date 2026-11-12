@@ -38,3 +38,4 @@ use the editor.
 - Gadget eligibility, healing, cooldowns and movement caps stay in the pure simulation; Loadout selects the gadget, persisted separately from weapon slots, and supplies it to practice and online matches. The existing rebindable gadget input activates whichever gadget is equipped.
 - Strip editor DOM source attributes from the game scene's transformed module; Three.js rejects dashed DOM attributes on its objects.
 - Keyboard and mouse actions share held input codes and pure binding helpers in `src/game/bindings.ts`; rebinding swaps conflicts and retains saved controls as new actions are added.
+- Arena rotation and round resets live in the pure simulation; online match announcements carry the map and snapshots carry the round ID so all clients switch together and ignore stale combat.

@@ -5,6 +5,7 @@ export type Box = { min: Vec3; max: Vec3; kind: "floor" | "container" | "wall" |
 export const TUNING = {
   GRAVITY: 24,
   WALK_SPEED: 9,
+  SPRINT_SPEED: 14,
   AIR_ACCEL: 18,
   GROUND_ACCEL: 70,
   GROUND_DRAG: 10,
@@ -28,8 +29,8 @@ export const TUNING = {
   GRAPPLE_MAX_TIME: 2.5,
   GRAPPLE_COOLDOWN: 1.2,
   STIM_COOLDOWN: 15,
-  STIM_DURATION: 4,
-  STIM_SPEED_MULTIPLIER: 1.15,
+  STIM_DURATION: 6,
+  STIM_SPEED_MULTIPLIER: 1.35,
   SLIDE_MIN_SPEED: 6,
   SLIDE_BOOST: 1.25,
   SLIDE_DURATION: 1.1,
@@ -114,6 +115,31 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
   min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
 });
 
+export type MapId = "classic" | "gallery";
+export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level" };
+export function nextMap(map: MapId): MapId { return map === "classic" ? "gallery" : "classic"; }
+
+// Original Stackyard blockout, retained alongside the two-level arena.
+export function buildClassicStackyard(): Box[] {
+  const m: Box[] = [b(-30, -1, -30, 30, 0, 30, "floor")];
+  m.push(b(-31, 0, -31, 31, 8, -30, "wall"), b(-31, 0, 30, 31, 8, 31, "wall"));
+  m.push(b(-31, 0, -30, -30, 8, 30, "wall"), b(30, 0, -30, 31, 8, 30, "wall"));
+  const c = (x: number, z: number, rot: boolean, h = 1) => {
+    const hx = rot ? 3 : 1.2, hz = rot ? 1.2 : 3;
+    m.push(b(x - hx, 0, z - hz, x + hx, 2.6 * h, z + hz, "container"));
+  };
+  c(-20, -18, false, 2); c(-16, -18, false); c(-8, -22, true); c(6, -20, true, 2);
+  c(18, -16, false); c(22, -16, false, 2); c(-22, 6, true); c(-14, 12, false, 2);
+  c(-6, 18, true); c(10, 14, false); c(14, 20, true, 2); c(22, 8, false);
+  c(-24, 22, true); c(2, 8, true); c(-4, -8, true);
+  m.push(b(-18, 0, -3.5, -6, 5, -3, "wall"), b(6, 0, 3, 18, 5, 3.5, "wall"));
+  m.push(b(-10, 4, -12, 10, 4.4, -9, "bridge"));
+  m.push(b(-16, 0, -12, -10, 1.4, -9, "bridge"), b(-13, 1.4, -12, -10, 2.8, -9, "bridge"));
+  m.push(b(10, 0, -12, 16, 1.4, -9, "bridge"), b(10, 1.4, -12, 13, 2.8, -9, "bridge"));
+  m.push(b(20, 0, 20, 27, 3.5, 27, "booth"));
+  return m;
+}
+
 // Two-tier Stackyard: ground courtyard and a connected upper gallery at 6 m.
 export function buildStackyard(): Box[] {
   const m: Box[] = [b(-30, -1, -30, 30, 0, 30, "floor")];
@@ -143,12 +169,13 @@ export function buildStackyard(): Box[] {
   return m;
 }
 
-export type Input = { fwd: number; right: number; jump: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
+export type Input = { fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
   id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
   hp: number; alive: boolean; respawnAt: number; kills: number; deaths: number;
   grounded: boolean; jumpsLeft: number; jumpHeld: boolean;
+  sprinting: boolean;
   sliding: boolean; slideHeld: boolean; slideUntil: number;
   grapple: Vec3 | null; grappleHeld: boolean; grappleUntil: number; grappleReadyAt: number;
   stimHeld: boolean; stimUntil: number; stimReadyAt: number;
@@ -170,6 +197,7 @@ export type Game = {
   feed: { t: number; text: string }[]; over: null | { winners: string[]; reason: string };
   hitMarkerAt: number; damageAt: number; spawns: Vec3[];
   mode: "bots" | "online";
+  mapId: MapId;
   /** events for the network layer to send (online mode) */
   outbox: NetEvent[];
 };
@@ -183,13 +211,18 @@ const SPAWNS: Vec3[] = [
   { x: -22, y: 6, z: -24 }, { x: 22, y: 6, z: 24 },
   { x: 0, y: 6, z: -22 }, { x: -8, y: 6, z: 22 },
 ];
+const CLASSIC_SPAWNS: Vec3[] = [
+  { x: -27, y: 0, z: -27 }, { x: 27, y: 0, z: -27 }, { x: -27, y: 0, z: 27 }, { x: 28, y: 0, z: 28 },
+  { x: 0, y: 0, z: 26 }, { x: 0, y: 0, z: -26 }, { x: -26, y: 0, z: 0 }, { x: 26, y: 0, z: 0 },
+  { x: 0, y: 4.4, z: -10.5 }, { x: 0, y: 0, z: 0 },
+];
 
 const BOT_NAMES = ["Rivet", "Kessler", "Spool", "Gantry", "Hex", "Tamsin", "Brace", "Quill", "Ozzy"];
 
 function newFighter(id: number, name: string): Fighter {
   return {
     id, name, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0,
-    hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
+    hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false, sprinting: false,
     sliding: false, slideHeld: false, slideUntil: 0,
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     stimHeld: false, stimUntil: 0, stimReadyAt: 0,
@@ -197,10 +230,10 @@ function newFighter(id: number, name: string): Fighter {
   };
 }
 
-export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple"): Game {
+export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "gallery"): Game {
   const g: Game = {
-    time: 0, boxes: buildStackyard(), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
-    hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS, mode, outbox: [],
+    time: 0, boxes: mapId === "classic" ? buildClassicStackyard() : buildStackyard(), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
+    hitMarkerAt: -1, damageAt: -1, spawns: mapId === "classic" ? CLASSIC_SPAWNS : SPAWNS, mode, mapId, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
   const player = g.fighters[0];
@@ -213,6 +246,21 @@ export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: L
   }
   g.fighters.forEach((f) => spawn(g, f));
   return g;
+}
+
+/** Apply a shared round map before any player respawns. Equipment survives, combat state does not. */
+export function resetRound(g: Game, mapId: MapId) {
+  g.mapId = mapId;
+  g.boxes = mapId === "classic" ? buildClassicStackyard() : buildStackyard();
+  g.spawns = mapId === "classic" ? CLASSIC_SPAWNS : SPAWNS;
+  g.time = 0; g.over = null; g.feed = []; g.tracers = []; g.rockets = []; g.explosions = []; g.outbox = [];
+  g.hitMarkerAt = -1; g.damageAt = -1;
+  for (const f of g.fighters) {
+    f.kills = 0; f.deaths = 0; f.stimReadyAt = 0; f.nextShot = 0; f.triggerHeld = false;
+    f.jumpHeld = false; f.jumpsLeft = 1; f.grounded = false; f.wallTime = 0; f.goal = undefined; f.thinkAt = 0;
+    if (f.remote) { f.alive = false; f.target = undefined; }
+    else { f.weapon = f.loadout.primary; spawn(g, f); }
+  }
 }
 
 /** Adds or updates a remote player from a network snapshot. */
@@ -263,6 +311,7 @@ export function spawn(g: Game, f: Fighter) {
   f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
   f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
   f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
+  f.sprinting = false;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
   f.stimHeld = false; f.stimUntil = 0;
   f.yaw = Math.atan2(best.x, best.z); // face map center
@@ -303,7 +352,8 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
     f.stimUntil = g.time + T.STIM_DURATION;
     f.stimReadyAt = g.time + T.STIM_COOLDOWN;
   }
-  const walkSpeed = T.WALK_SPEED * (f.gadget === "stim" && g.time < f.stimUntil ? T.STIM_SPEED_MULTIPLIER : 1);
+  f.sprinting = f.alive && !!inp.sprint && inp.fwd > 0 && !inp.slide;
+  const walkSpeed = (f.sprinting ? T.SPRINT_SPEED : T.WALK_SPEED) * (f.gadget === "stim" && g.time < f.stimUntil ? T.STIM_SPEED_MULTIPLIER : 1);
   if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; }
   const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
   // forward = -z rotated by yaw
