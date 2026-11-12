@@ -1,6 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { applyRemoteHit, createGame, step, stepFighter, TUNING, upsertRemote, WEAPONS, type Input } from "./sim";
+import { applyRemoteHit, createGame, step, stepFighter, TUNING, upsertRemote, WEAPONS, normalizeLoadout, spawn, weaponForSlot, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+describe("three-slot loadout", () => {
+  it("equips exactly one primary, one secondary, and melee in practice and online", () => {
+    for (const mode of ["bots", "online"] as const) {
+      const g = createGame(mode, "Pilot", { primary: 2, secondary: 1, melee: 3 });
+      const p = g.fighters[0];
+      if (!p) throw new Error("Missing player");
+      expect(p.loadout).toEqual({ primary: 2, secondary: 1, melee: 3 });
+      expect(p.weapon).toBe(2);
+      expect([0, 1, 2].map((slot) => weaponForSlot(p, slot))).toEqual([2, 1, 3]);
+      expect(weaponForSlot(p, 3)).toBeNull();
+      spawn(g, p); expect(p.loadout).toEqual({ primary: 2, secondary: 1, melee: 3 });
+    }
+  });
+  it("only switches to equipped weapons, preserving each weapon's ammunition", () => {
+    const { g, p } = arena(); p.ammo[0] = 7;
+    stepFighter(g, p, { ...idle, weapon: 2 }, 0.016); expect(p.weapon).toBe(0);
+    stepFighter(g, p, { ...idle, weapon: 1 }, 0.016); expect(p.weapon).toBe(1);
+    stepFighter(g, p, { ...idle, weapon: 3 }, 0.016); expect(p.weapon).toBe(3);
+    stepFighter(g, p, { ...idle, weapon: 0 }, 0.016); expect(p.weapon).toBe(0); expect(p.ammo[0]).toBe(7);
+  });
+  it("rejects weapons in the wrong slots and repairs invalid saved selections", () => {
+    expect(normalizeLoadout({ primary: 3, secondary: 2, melee: 0 })).toEqual({ primary: 0, secondary: 1, melee: 3 });
+    expect(normalizeLoadout(null)).toEqual({ primary: 0, secondary: 1, melee: 3 });
+    expect(normalizeLoadout({ primary: 2, secondary: 99, melee: -1 })).toEqual({ primary: 2, secondary: 1, melee: 3 });
+  });
+});
 describe("match rules", () => {
   it("ends when someone reaches 20 kills", () => {
     const g = createGame(); g.fighters[0]!.kills = 19;

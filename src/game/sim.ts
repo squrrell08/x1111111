@@ -44,6 +44,23 @@ export const WEAPONS: Weapon[] = [
   { name: "Knife", cls: "Melee", damage: 100, rpm: 100, mag: 0, reload: 0, spread: 0, pellets: 1, auto: false, range: 2.4, melee: true },
 ];
 
+export type Loadout = { primary: number; secondary: number; melee: number };
+export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
+export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2], secondary: [1], melee: [3] };
+export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
+export function normalizeLoadout(value: unknown): Loadout {
+  const candidate = value && typeof value === "object" ? value as Partial<Loadout> : {};
+  const valid = (slot: keyof Loadout) => {
+    const id = candidate[slot];
+    return typeof id === "number" && SLOT_WEAPONS[slot].includes(id) ? id : DEFAULT_LOADOUT[slot];
+  };
+  return { primary: valid("primary"), secondary: valid("secondary"), melee: valid("melee") };
+}
+export function weaponForSlot(f: Fighter, slot: number): number | null {
+  const key = LOADOUT_SLOTS[slot];
+  return key ? f.loadout[key] : null;
+}
+
 const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, kind: Box["kind"]): Box => ({
   min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
 });
@@ -82,6 +99,7 @@ export type Fighter = {
   sliding: boolean; slideHeld: boolean; slideUntil: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
+  loadout: Loadout;
   // bot brain
   goal?: Vec3; thinkAt?: number;
   // online: remote players are drawn from network state, never simulated
@@ -114,19 +132,22 @@ function newFighter(id: number, name: string): Fighter {
     id, name, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0,
     hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
     sliding: false, slideHeld: false, slideUntil: 0,
-    wallNormal: null, wallTime: 0, weapon: 0, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
+    wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
   };
 }
 
-export function createGame(mode: Game["mode"] = "bots", name = "You"): Game {
+export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT): Game {
   const g: Game = {
     time: 0, boxes: buildStackyard(), fighters: [], tracers: [], feed: [], over: null,
     hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS, mode, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
+  const player = g.fighters[0];
+  if (player) { player.loadout = normalizeLoadout(loadout); player.weapon = player.loadout.primary; }
   if (mode === "bots") for (let i = 0; i < TUNING.BOT_COUNT; i++) {
     const f = newFighter(i + 1, BOT_NAMES[i] ?? `Bot ${i}`);
     f.weapon = i % WEAPONS.length;
+    if (f.weapon === 2) f.loadout.primary = 2;
     g.fighters.push(f);
   }
   g.fighters.forEach((f) => spawn(g, f));
@@ -212,7 +233,7 @@ function moveAxis(g: Game, f: Fighter, axis: "x" | "y" | "z", d: number): number
 
 export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   const T = TUNING;
-  if (inp.weapon !== null && inp.weapon !== f.weapon && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; }
+  if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; }
   const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
   // forward = -z rotated by yaw
   let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
