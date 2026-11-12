@@ -28,14 +28,16 @@ function restyle(source: THREE.Group, weapon: number, length: number, textures: 
     const grip = /magazine|clip/i.test(node.name);
     const original = Array.isArray(node.material) ? node.material[0] : node.material;
     const sourceMap = original instanceof THREE.MeshStandardMaterial ? original.map : null;
+    const sourceImage = sourceMap?.image;
+    const validImage = sourceImage instanceof ImageBitmap || sourceImage instanceof HTMLImageElement || sourceImage instanceof HTMLCanvasElement;
     let map: THREE.CanvasTexture | undefined;
-    if (textures && sourceMap) {
+    if (textures && sourceMap && validImage) {
       map = textureCache.get(sourceMap);
       if (!map) {
-        const canvas = document.createElement("canvas"); canvas.width = sourceMap.image.width; canvas.height = sourceMap.image.height;
+        const canvas = document.createElement("canvas"); canvas.width = sourceImage.width; canvas.height = sourceImage.height;
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.drawImage(sourceMap.image, 0, 0);
+          ctx.drawImage(sourceImage, 0, 0);
           const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const accent = new THREE.Color(color(weapon === 9 || weapon === 1 ? "--weapon-field" : "--weapon-accent"));
           accent.convertLinearToSRGB();
@@ -51,7 +53,7 @@ function restyle(source: THREE.Group, weapon: number, length: number, textures: 
         }
       }
     }
-    node.material = new THREE.MeshStandardMaterial({ map, color: map ? color("--weapon-base") : grip ? color("--weapon-grip") : shell, metalness: grip ? 0.15 : 0.55, roughness: grip ? 0.85 : 0.4 });
+    node.material = new THREE.MeshStandardMaterial({ map: map ?? null, color: map ? color("--weapon-base") : grip ? color("--weapon-grip") : shell, metalness: grip ? 0.15 : 0.55, roughness: grip ? 0.85 : 0.4 });
     node.frustumCulled = false;
   });
   if (weapon === 3) { model.rotation.x = -Math.PI / 2; model.rotation.z = 0.45; }
