@@ -1,8 +1,9 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import WeaponModel from "./WeaponModel";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -154,7 +155,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const swing = melee ? Math.sin(Math.min(1, Math.max(0, (p.nextShot - g.time) / 0.6)) * Math.PI) : 0;
       if (held) {
         const aiming = isAiming(p, aimHeld);
-        const target = new THREE.Vector3(aiming && !melee ? 0 : 0.28 - swing * 0.12, (aiming && !melee ? -0.12 : -0.26) - (aiming ? bob * 0.15 : bob) - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
+        const hipX = Math.min(0.28, cam.aspect * 0.18);
+        const target = new THREE.Vector3(aiming && !melee ? 0 : hipX - swing * 0.12, (aiming && !melee ? -0.12 : -0.26) - (aiming ? bob * 0.15 : bob) - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
         held.position.lerp(target, 1 - Math.exp(-20 * dt));
         held.rotation.z = melee ? -swing * 0.5 : 0;
       }
@@ -163,8 +165,6 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
 
-  const w = WEAPONS[game.current.fighters[0]!.weapon]!;
-  const gunLen = w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
@@ -187,10 +187,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
             <boxGeometry args={[0.5, 0.14, 0.12]} />
             <meshStandardMaterial color="#1b1d20" emissive="#ffd23f" emissiveIntensity={0.6} />
           </mesh>
-          <mesh position={[0.3, 1.1, -0.4]}>
-            <boxGeometry args={[0.08, 0.1, 0.6]} />
-            <meshStandardMaterial color="#222" />
-          </mesh>
+          <group position={[0.3, 1.1, -0.3]} scale={0.65}><Suspense fallback={null}><WeaponModel weapon={f.weapon} textures={settings.textures} /></Suspense></group>
         </group>
       ))}
       {Array.from({ length: 16 }).map((_, i) => (
@@ -216,39 +213,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       </mesh>
       <group ref={gun}>
         <group>
-          {w.melee ? <>
-            <mesh position={[0, 0, -0.24]} rotation={[Math.PI / 2, 0, 0]}>
-              <coneGeometry args={[0.065, 0.4, 4]} />
-              <meshStandardMaterial metalness={0.85} roughness={0.25} />
-            </mesh>
-            <mesh position={[0, 0, -0.02]}>
-              <boxGeometry args={[0.18, 0.035, 0.04]} />
-              <meshStandardMaterial metalness={0.7} roughness={0.35} />
-            </mesh>
-            <mesh position={[0, 0, 0.08]}>
-              <boxGeometry args={[0.065, 0.07, 0.18]} />
-              <meshStandardMaterial color={CONTAINER_COLORS[4] ?? CONTAINER_COLORS[0] ?? "gray"} roughness={0.8} />
-            </mesh>
-          </> : w.rocket ? <>
-            <mesh position={[0, 0, -0.32]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.13, 0.13, 0.85, 12, 1, true]} />
-              <meshStandardMaterial color={CONTAINER_COLORS[3]} metalness={0.55} roughness={0.5} side={THREE.DoubleSide} />
-            </mesh>
-            <mesh position={[0, -0.16, -0.05]}><boxGeometry args={[0.07, 0.22, 0.1]} /><meshStandardMaterial metalness={0.5} roughness={0.4} /></mesh>
-            <mesh position={[0, 0.16, -0.25]}><boxGeometry args={[0.04, 0.13, 0.06]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>
-          </> : <>
-          <mesh position={[0, 0, -gunLen / 2]}>
-            <boxGeometry args={[0.08, 0.1, gunLen]} />
-            <meshStandardMaterial color="#2a2d31" metalness={0.6} roughness={0.4} />
-          </mesh>
-          <mesh position={[0, -0.1, -0.08]}>
-            <boxGeometry args={[w.cls === "LMG" ? 0.16 : 0.06, 0.16, w.cls === "LMG" ? 0.16 : 0.08]} />
-            <meshStandardMaterial color="#d9a21b" />
-          </mesh>
-          {(w.cls === "Sniper rifle" || w.cls === "Marksman rifle") && <mesh position={[0, 0.1, -0.24]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.22, 10]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
-          </>}
-          {!w.melee && weaponSight(game.current.fighters[0]?.weapon ?? 0) === "red-dot" && <mesh position={[0, 0.12, -0.24]}><torusGeometry args={[0.045, 0.012, 6, 12]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>}
-          {!w.melee && weaponSight(game.current.fighters[0]?.weapon ?? 0) === "iron" && <mesh position={[0, 0.1, -gunLen + 0.05]}><boxGeometry args={[0.015, 0.04, 0.02]} /><meshStandardMaterial metalness={0.7} roughness={0.4} /></mesh>}
+          <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} textures={settings.textures} /></Suspense>
         </group>
       </group>
     </>
@@ -274,6 +239,19 @@ export default function GameView() {
   const practiceMap = useRef<MapId>("gallery");
   const completedPractice = useRef<Game | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const tools = {
+      get state() { return game.current; },
+      finishRound: () => { game.current.over = { winners: [game.current.fighters[0]?.name ?? "You"], reason: "Kill limit reached" }; force((n) => n + 1); },
+      map: (map: MapId) => { if (map in MAP_NAMES) { resetRound(game.current, map); practiceMap.current = map; force((n) => n + 1); } },
+      weapon: (id: number) => { const player = game.current.fighters[0]; if (player && WEAPONS[id]) { player.weapon = id; force((n) => n + 1); } },
+      sim: (seconds: number) => { for (let i = 0; i < Math.min(seconds, 600) * 60; i++) step(game.current, { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null }, 1 / 60); force((n) => n + 1); },
+    };
+    Object.assign(window, { __game: tools });
+    return () => { Reflect.deleteProperty(window, "__game"); };
+  }, []);
 
   useEffect(() => {
     const savedLoadout = localStorage.getItem("gamma-loadout");
@@ -421,7 +399,7 @@ export default function GameView() {
           {dmgRecent && <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_120px_rgba(220,40,20,0.55)]" />}
           {!p.alive && <div className="absolute inset-0 grid place-items-center bg-destructive/30 text-4xl font-display uppercase tracking-widest">Eliminated — respawning</div>}
 
-          <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 font-display">
+          <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 whitespace-nowrap font-display">
             <div className="bg-card/80 px-3 py-1 text-lg">{p.kills} <span className="text-muted-foreground text-xs">/ {TUNING.KILLS_TO_WIN}</span></div>
             <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{timerText}</div>
             <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
@@ -431,9 +409,9 @@ export default function GameView() {
           <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
             {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
           </div>
-          <div className="absolute bottom-6 left-6 font-display">
+          <div className="absolute bottom-28 left-6 sm:bottom-6 font-display">
             <div className="text-xs uppercase tracking-widest text-muted-foreground">Integrity</div>
-            <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
+            <div className="mt-1 h-3 w-40 sm:w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
             <div className="mt-2 text-xs text-muted-foreground">
               {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? p.sprinting ? "SPRINTING" : "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
             </div>

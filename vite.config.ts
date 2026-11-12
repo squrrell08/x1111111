@@ -15,7 +15,7 @@ export default defineConfig({
       name: "gamma-three-source-tags",
       enforce: "post",
       transform(code, id) {
-        if (!id.split("?")[0]?.endsWith("/src/game/GameView.tsx")) return;
+        if (!/\/src\/game\/[^/]+\.tsx$/.test(id.split("?")[0] ?? "")) return;
         // DOM editor attributes are not valid properties on Three.js objects.
         return { code: code.replace(/"data-tsd-source"\s*:\s*"[^"\n]*"\s*,?/g, ""), map: null };
       },

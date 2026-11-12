@@ -418,8 +418,8 @@ describe("sprinting", () => {
 });
 
 describe("map rotation", () => {
-  it("alternates the original and two-level arenas on every completed round", () => {
-    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("gallery");
+  it("cycles the two-level arena, classic arena and Foundry on every completed round", () => {
+    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("foundry"); expect(nextMap("foundry")).toBe("gallery");
     for (const mode of ["bots", "online"] as const) {
       const g = createGame(mode, "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
       const p = g.fighters[0]; if (!p) throw new Error("Missing player");
@@ -433,16 +433,27 @@ describe("map rotation", () => {
       expect(g.time).toBe(0); expect(g.over).toBeNull(); expect(g.rockets).toHaveLength(0);
       expect(p.kills).toBe(0); expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(0);
       expect(p.loadout).toEqual({ primary: 5, secondary: 9, melee: 3 }); expect(p.gadget).toBe("stim");
+      resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("foundry"); expect(g.boxes).not.toEqual(gallery);
       resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
     }
   });
-  it("has unobstructed supported spawn points on both maps", () => {
-    for (const map of ["classic", "gallery"] as const) {
+  it("has unobstructed supported spawn points on all three maps", () => {
+    for (const map of ["classic", "gallery", "foundry"] as const) {
       const g = createGame("online", "Pilot", undefined, undefined, map);
       for (const p of g.spawns) {
         expect(g.boxes.some((bx) => bx.max.y === p.y && p.x > bx.min.x && p.x < bx.max.x && p.z > bx.min.z && p.z < bx.max.z)).toBe(true);
         expect(g.boxes.some((bx) => p.x + TUNING.RADIUS > bx.min.x && p.x - TUNING.RADIUS < bx.max.x && p.z + TUNING.RADIUS > bx.min.z && p.z - TUNING.RADIUS < bx.max.z && p.y + TUNING.HEIGHT > bx.min.y && p.y < bx.max.y)).toBe(false);
       }
+    }
+  });
+  it("lets players walk up both Foundry stairs to its four-meter decks", () => {
+    for (const x of [-16, 16]) {
+      const g = createGame("online", "Pilot", undefined, undefined, "foundry"), p = g.fighters[0];
+      if (!p) throw new Error("Missing player");
+      expect([...new Set(g.spawns.map((s) => s.y))].sort()).toEqual([0, 4]);
+      p.pos = { x, y: 0.0001, z: -6 }; p.yaw = Math.PI; p.grounded = true;
+      for (let i = 0; i < 110; i++) { g.time += 0.016; stepFighter(g, p, { ...idle, fwd: 1 }, 0.016); }
+      expect(p.pos.z).toBeGreaterThan(4); expect(p.pos.y).toBeCloseTo(4, 2);
     }
   });
 });
