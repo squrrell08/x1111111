@@ -34,4 +34,5 @@ use the editor.
 - Stance and melee rules stay in the pure simulation; broadcast stance with player snapshots so remote rendering and hitboxes agree.
 - Loadout eligibility and equipped-slot restrictions live in the pure simulation; input maps slot keys to weapon IDs so online snapshots retain stable weapon IDs.
 - Append weapons without reordering IDs; projectile travel, swept collisions and cover-aware splash stay in the pure simulation and use existing shooter-owned hit events online.
+- Sniper scope eligibility/FOV and self-blast jump tuning live in the simulation; the scene maps held right mouse to camera zoom and reticle while self-blast velocity uses existing player snapshots online.
 - Strip editor DOM source attributes from the game scene's transformed module; Three.js rejects dashed DOM attributes on its objects.

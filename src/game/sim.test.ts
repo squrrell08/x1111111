@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, spawn, weaponForSlot, type Input } from "./sim";
+import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, spawn, weaponForSlot, isScoped, aimingFov, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
 describe("three-slot loadout", () => {
   it("equips exactly one primary, one secondary, and melee in practice and online", () => {
@@ -118,6 +118,48 @@ describe("rocket launcher", () => {
     stepFighter(g, p, { ...idle, reload: true }, 0.016); expect(p.reloadUntil).toBeCloseTo(4.4);
     g.time = 4.5; stepFighter(g, p, idle, 0.016); expect(p.ammo[9]).toBe(1);
     stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(g.rockets).toHaveLength(2);
+  });
+});
+
+describe("sniper scope", () => {
+  it("zooms only a living sniper holding aim and restores normal FOV on release or swap", () => {
+    const { p } = arena(); p.weapon = 5;
+    expect(isScoped(p, true)).toBe(true); expect(aimingFov(p, true, 100)).toBe(25);
+    expect(aimingFov(p, false, 100)).toBe(100);
+    p.weapon = 9; expect(isScoped(p, true)).toBe(false); expect(aimingFov(p, true, 110)).toBe(110);
+    p.weapon = 5; p.alive = false; expect(isScoped(p, true)).toBe(false);
+    p.alive = true; p.reloadUntil = 2; expect(isScoped(p, true)).toBe(false);
+  });
+});
+
+describe("rocket jumping", () => {
+  it("a floor blast launches its shooter higher than a normal jump with survivable self-damage in both modes", () => {
+    for (const mode of ["bots", "online"] as const) {
+      const { g, p } = launchArena(); g.mode = mode; p.pitch = -Math.PI / 2;
+      stepFighter(g, p, { ...idle, fire: true }, 0.016); stepRockets(g, 0.1);
+      expect(p.vel.y).toBeGreaterThan(TUNING.JUMP_V); expect(p.grounded).toBe(false);
+      expect(p.hp).toBeGreaterThan(50); expect(p.hp).toBeLessThan(100);
+      expect(p.alive).toBe(true); expect(p.kills).toBe(0);
+      const start = p.pos.y;
+      for (let i = 0; i < 30; i++) stepFighter(g, p, idle, 1 / 60);
+      expect(p.pos.y - start).toBeGreaterThan(5);
+    }
+  });
+  it("adds directional blast momentum to existing movement without consuming the double jump", () => {
+    const { g, p } = launchArena(); p.vel.x = 12; p.pitch = -1.1;
+    stepFighter(g, p, { ...idle, fire: true }, 0.016);
+    const speed = p.vel.x;
+    stepRockets(g, 0.2);
+    expect(p.vel.y).toBeGreaterThan(8); expect(p.vel.z).toBeGreaterThan(0);
+    expect(p.vel.x).toBeCloseTo(speed); expect(p.jumpsLeft).toBe(1);
+  });
+  it("does not launch through cover or from an out-of-range blast", () => {
+    for (const blocked of [true, false]) {
+      const { g, p } = launchArena();
+      if (blocked) g.boxes.push({ min: { x: -2, y: 0, z: -1.1 }, max: { x: 2, y: 4, z: -1 }, kind: "wall" });
+      g.rockets.push({ pos: { x: 0, y: 1, z: blocked ? -2 : -8 }, dir: { x: 0, y: 0, z: -1 }, by: p, weapon: 9, remaining: 0 });
+      stepRockets(g, 0.016); expect(p.vel).toEqual({ x: 0, y: 0, z: 0 }); expect(p.hp).toBe(100);
+    }
   });
 });
 
