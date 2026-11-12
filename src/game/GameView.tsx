@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -88,7 +88,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
       fire: on("shoot"), reload: on("reload"), weapon: weaponForSlot(p, num),
-      slide: on("slide"), gadget: on("grapple"),
+      slide: on("slide"), gadget: on("grapple"), sprint: on("sprint") && !isAiming(p, aimHeld),
     };
     step(g, inp, dt);
 
@@ -164,7 +164,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   });
 
   const w = WEAPONS[game.current.fighters[0]!.weapon]!;
-  const gunLen = w.cls === "Sniper rifle" ? 0.95 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
+  const gunLen = w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
@@ -271,6 +271,8 @@ export default function GameView() {
   const [netMsg, setNetMsg] = useState("");
   const [copied, setCopied] = useState(false);
   const net = useRef<NetSession | null>(null);
+  const practiceMap = useRef<MapId>("gallery");
+  const completedPractice = useRef<Game | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -364,13 +366,19 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout, settings.gadget); lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout, settings.gadget, practiceMap.current); lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     const next = normalizeLoadout({ ...loadout, [slot]: id });
     setLoadout(next); localStorage.setItem("gamma-loadout", JSON.stringify(next));
   };
 
   const g = game.current, p = g.fighters[0]!, w = WEAPONS[p.weapon]!;
+  useEffect(() => {
+    if (g.over && document.pointerLockElement) document.exitPointerLock();
+    if (g.mode === "bots" && g.over && completedPractice.current !== g) {
+      completedPractice.current = g; practiceMap.current = nextMap(g.mapId);
+    }
+  }, [g, g.over]);
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
   const paused = screen !== "playing" || !!g.over;
   if (paused) { /* freeze the sim while in menus */ }
@@ -418,6 +426,7 @@ export default function GameView() {
             <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{timerText}</div>
             <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
           </div>
+          <div aria-label="Current map" className="absolute left-1/2 top-16 -translate-x-1/2 bg-card/80 px-3 py-1 text-xs font-display uppercase">{MAP_NAMES[g.mapId]}</div>
           {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">Room {ns.code} · {ns.roster.length}/{MAX_PLAYERS} {ns.isPublic ? "· public" : "· private"}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start. Esc → copy invite link</div> : null}</div>}
           <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
             {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
@@ -426,7 +435,7 @@ export default function GameView() {
             <div className="text-xs uppercase tracking-widest text-muted-foreground">Integrity</div>
             <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
             <div className="mt-2 text-xs text-muted-foreground">
-              {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
+              {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? p.sprinting ? "SPRINTING" : "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
             </div>
             {p.gadget !== "none" && <div aria-label="Gadget status" className="mt-2 text-sm text-primary">
               {keyLabel(settings.binds.grapple)} · {p.gadget === "stim" ? `Stim · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
@@ -454,7 +463,10 @@ export default function GameView() {
               <button className="btn-ghost" onClick={leaveOnline}>Leave room</button>
             </>
           ) : (
-            <button className="btn-primary" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</button>
+            <>
+              <Button onClick={() => { practiceMap.current = nextMap(g.mapId); startMatch(); }}>Next round · {MAP_NAMES[nextMap(g.mapId)]}</Button>
+              <Button variant="ghost" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</Button>
+            </>
           )}
         </Overlay>
       )}
@@ -536,7 +548,7 @@ export default function GameView() {
                       onClick={() => setSettings({ ...settings, gadget })}
                       className={`h-auto min-h-24 items-start flex-col gap-2 rounded-none border px-4 py-3 text-left whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
                       <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped</span>}</span>
-                      <span className="text-xs text-muted-foreground">{gadget === "grapple" ? "32 m range · 1.2s cooldown" : gadget === "stim" ? "Full health · +15% speed for 4s · 15s cooldown" : "Empty slot"}</span>
+                      <span className="text-xs text-muted-foreground">{gadget === "grapple" ? "32 m range · 1.2s cooldown" : gadget === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed for ${TUNING.STIM_DURATION}s · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot"}</span>
                     </Button>)}
                   </div>
                 </section>

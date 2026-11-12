@@ -4,7 +4,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TUNING, WEAPONS, applyRemoteDeath, applyRemoteHit, removeRemote, spawn, upsertRemote, type Game,
+  TUNING, WEAPONS, applyRemoteDeath, applyRemoteHit, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
 } from "./sim";
 
 export const MAX_PLAYERS = 10;
@@ -16,6 +16,7 @@ export type MatchInfo = {
   endsAt: number; // local clock ms
   nextAt: number; // local clock ms (ended -> next match)
   winners: string[]; reason: string;
+  mapId: MapId;
 };
 type MatchWire = Omit<MatchInfo, "endsAt" | "nextAt"> & { remaining: number; nextIn: number };
 
@@ -41,7 +42,7 @@ export async function findPublicRoom(): Promise<string> {
 export class NetSession {
   readonly myId = crypto.randomUUID();
   roster: { id: string; name: string; at: number }[] = [];
-  match: MatchInfo = { id: "", status: "waiting", endsAt: 0, nextAt: 0, winners: [], reason: "" };
+  match: MatchInfo = { id: "", status: "waiting", endsAt: 0, nextAt: 0, winners: [], reason: "", mapId: "gallery" };
   status = "connecting";
   private channel: RealtimeChannel;
   private loop: ReturnType<typeof setInterval>;
@@ -49,6 +50,7 @@ export class NetSession {
   private lastCoord = 0;
   private lastBeat = 0;
   private joinedAt = Date.now();
+  private appliedRoundId = "";
 
   constructor(
     readonly code: string,
@@ -62,15 +64,17 @@ export class NetSession {
     });
     this.channel
       .on("broadcast", { event: "state" }, ({ payload }) => {
-        if (this.roster.some((r) => r.id === payload.id)) upsertRemote(this.getGame(), payload);
+        if (payload.round === this.match.id && this.roster.some((r) => r.id === payload.id)) upsertRemote(this.getGame(), payload);
       })
       .on("broadcast", { event: "hit" }, ({ payload }) => {
-        if (payload.target === this.myId) applyRemoteHit(this.getGame(), payload.from, payload.dmg);
+        if (payload.round === this.match.id && payload.target === this.myId) applyRemoteHit(this.getGame(), payload.from, payload.dmg);
       })
       .on("broadcast", { event: "death" }, ({ payload }) => {
-        applyRemoteDeath(this.getGame(), payload.from, payload.killer, payload.weapon, this.myId);
+        if (payload.round === this.match.id) applyRemoteDeath(this.getGame(), payload.from, payload.killer, payload.weapon, this.myId);
       })
-      .on("broadcast", { event: "match" }, ({ payload }) => this.adoptMatch(payload as MatchWire))
+      .on("broadcast", { event: "match" }, ({ payload }) => {
+        if (this.roster.slice().sort((a, b) => a.id.localeCompare(b.id))[0]?.id === payload.coordinator) this.adoptMatch(payload as MatchWire);
+      })
       .on("presence", { event: "sync" }, () => {
         const st = this.channel.presenceState<{ name: string; at: number }>();
         this.roster = Object.entries(st)
@@ -99,13 +103,11 @@ export class NetSession {
 
   private adoptMatch(w: MatchWire) {
     const g = this.getGame(), now = Date.now();
-    const isNew = w.id !== this.match.id;
+    const isNew = w.id !== this.appliedRoundId;
+    if (w.mapId !== "classic" && w.mapId !== "gallery") return;
     this.match = { ...w, endsAt: now + w.remaining, nextAt: now + w.nextIn };
-    const me = g.fighters[0]!;
     if (isNew && w.status === "live") {
-      // fresh match: everyone resets their own score and respawns
-      me.kills = 0; me.deaths = 0; g.over = null; g.feed = []; spawn(g, me);
-      for (const f of g.fighters) if (f.remote) { f.kills = 0; f.deaths = 0; }
+      resetRound(g, w.mapId); this.appliedRoundId = w.id;
     }
     if (w.status === "ended") g.over = { winners: w.winners, reason: w.reason };
     else if (w.status === "live") g.over = null;
@@ -113,7 +115,7 @@ export class NetSession {
 
   private wire(): MatchWire {
     const now = Date.now(), m = this.match;
-    return { id: m.id, status: m.status, winners: m.winners, reason: m.reason, remaining: Math.max(0, m.endsAt - now), nextIn: Math.max(0, m.nextAt - now) };
+    return { id: m.id, status: m.status, mapId: m.mapId, winners: m.winners, reason: m.reason, remaining: Math.max(0, m.endsAt - now), nextIn: Math.max(0, m.nextAt - now) };
   }
 
   private coordinate(now: number) {
@@ -121,7 +123,7 @@ export class NetSession {
     const n = this.roster.length;
     let changed = false;
     if (m.status === "waiting" && n >= MIN_PLAYERS) {
-      this.match = { id: crypto.randomUUID().slice(0, 8), status: "live", endsAt: now + TUNING.MATCH_TIME * 1000, nextAt: 0, winners: [], reason: "" };
+      this.match = { id: crypto.randomUUID().slice(0, 8), status: "live", mapId: m.mapId, endsAt: now + TUNING.MATCH_TIME * 1000, nextAt: 0, winners: [], reason: "" };
       changed = true;
     } else if (m.status === "live") {
       const live = g.fighters.filter((f) => !f.remote || this.roster.some((r) => r.id === f.netId));
@@ -133,22 +135,22 @@ export class NetSession {
         changed = true;
       } else if (n < MIN_PLAYERS) { this.match = { ...m, status: "waiting" }; changed = true; }
     } else if (m.status === "ended" && now >= m.nextAt) {
-      this.match = { ...m, status: "waiting", id: m.id }; // next tick starts a new one if enough players
+      this.match = { ...m, status: "waiting", mapId: nextMap(m.mapId) }; // next tick starts a new one if enough players
       changed = true;
     }
     if (changed || now - this.lastCoord > 2000) {
       this.lastCoord = now;
       const w = this.wire();
       this.adoptMatch(w);
-      this.send("match", w);
+      this.send("match", { ...w, coordinator: this.myId });
     }
   }
 
   private tick() {
     const now = Date.now(), g = this.getGame();
     for (const ev of g.outbox.splice(0)) {
-      if (ev.type === "hit") this.send("hit", { from: this.myId, target: ev.target, dmg: ev.dmg });
-      else this.send("death", { from: this.myId, killer: ev.killer, weapon: ev.weapon });
+      if (ev.type === "hit") this.send("hit", { round: this.match.id, from: this.myId, target: ev.target, dmg: ev.dmg });
+      else this.send("death", { round: this.match.id, from: this.myId, killer: ev.killer, weapon: ev.weapon });
     }
     if (this.isCoordinator) this.coordinate(now);
     const interval = 1000 / tickHz(Math.max(1, this.roster.length));
@@ -156,7 +158,7 @@ export class NetSession {
       this.lastState = now;
       const me = g.fighters[0]!, q = (v: number) => Math.round(v * 100) / 100;
       this.send("state", {
-        id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
+        round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
         yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding,
       });
     }
