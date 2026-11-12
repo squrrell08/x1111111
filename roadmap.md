@@ -12,3 +12,5 @@
 - [x] Test speed limits and gadget eligibility; verify Settings selection persists and reaches practice play.
 - [x] Move gadget selection into Loadout; add Stim with full healing, a temporary speed boost and a 15-second cooldown.
 - [x] Test Stim rules and verify saved selection and gadget activation in practice.
+- [ ] Lower movement and grapple caps to 30 m/s; add keyboard/mouse aim and shoot bindings and aiming sights for every weapon.
+- [ ] Test caps, aiming and bindings; verify saved controls and iron/red-dot/scoped aiming in practice.

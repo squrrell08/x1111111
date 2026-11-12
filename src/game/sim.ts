@@ -19,10 +19,10 @@ export const TUNING = {
   RADIUS: 0.4,
   HEIGHT: 1.8,
   EYE: 1.6,
-  MAX_SPEED: 45,
+  MAX_SPEED: 30,
   GRAPPLE_RANGE: 32,
   GRAPPLE_PULL: 46,
-  GRAPPLE_MAX_SPEED: 45,
+  GRAPPLE_MAX_SPEED: 30,
   GRAPPLE_GRAVITY_SCALE: 0.35,
   GRAPPLE_RELEASE_DIST: 1.6,
   GRAPPLE_MAX_TIME: 2.5,
@@ -94,11 +94,20 @@ export function weaponForSlot(f: Fighter, slot: number): number | null {
   return key ? f.loadout[key] : null;
 }
 
-export function isScoped(f: Fighter, aimHeld: boolean) {
-  return aimHeld && f.alive && !f.reloadUntil && WEAPONS[f.weapon]?.cls === "Sniper rifle";
+export type Sight = "iron" | "red-dot" | "scope" | "focus";
+export function weaponSight(weapon: number): Sight {
+  const w = WEAPONS[weapon];
+  if (w?.melee) return "focus";
+  if (w?.cls === "Sniper rifle" || w?.cls === "Marksman rifle") return "scope";
+  if (w?.cls === "Assault rifle" || w?.cls === "SMG" || w?.cls === "LMG") return "red-dot";
+  return "iron";
 }
+export function isAiming(f: Fighter, aimHeld: boolean) { return aimHeld && f.alive && !f.reloadUntil && !!WEAPONS[f.weapon]; }
+export function isScoped(f: Fighter, aimHeld: boolean) { return isAiming(f, aimHeld) && weaponSight(f.weapon) === "scope"; }
 export function aimingFov(f: Fighter, aimHeld: boolean, normalFov: number) {
-  return isScoped(f, aimHeld) ? TUNING.SCOPE_FOV : normalFov;
+  if (!isAiming(f, aimHeld)) return normalFov;
+  if (isScoped(f, aimHeld)) return Math.min(normalFov, WEAPONS[f.weapon]?.cls === "Sniper rifle" ? TUNING.SCOPE_FOV : 40);
+  return normalFov * (weaponSight(f.weapon) === "focus" ? 0.9 : 0.75);
 }
 
 const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, kind: Box["kind"]): Box => ({
