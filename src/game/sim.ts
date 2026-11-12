@@ -19,10 +19,10 @@ export const TUNING = {
   RADIUS: 0.4,
   HEIGHT: 1.8,
   EYE: 1.6,
-  MAX_SPEED: 22,
+  MAX_SPEED: 45,
   GRAPPLE_RANGE: 32,
   GRAPPLE_PULL: 46,
-  GRAPPLE_MAX_SPEED: 24,
+  GRAPPLE_MAX_SPEED: 45,
   GRAPPLE_GRAVITY_SCALE: 0.35,
   GRAPPLE_RELEASE_DIST: 1.6,
   GRAPPLE_MAX_TIME: 2.5,
@@ -67,6 +67,16 @@ export type Loadout = { primary: number; secondary: number; melee: number };
 export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
 export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6], secondary: [1, 7, 8, 9], melee: [3] };
 export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
+export type Gadget = "grapple" | "none";
+export function normalizeGadget(value: unknown): Gadget { return value === "none" ? "none" : "grapple"; }
+export function equipGadget(f: Fighter, gadget: Gadget) {
+  f.gadget = normalizeGadget(gadget);
+  if (f.gadget !== "grapple") { f.grapple = null; f.grappleHeld = false; }
+}
+export function capMovementSpeed(f: Fighter) {
+  const speed = Math.hypot(f.vel.x, f.vel.z);
+  if (speed > TUNING.MAX_SPEED) { const scale = TUNING.MAX_SPEED / speed; f.vel.x *= scale; f.vel.z *= scale; }
+}
 export function normalizeLoadout(value: unknown): Loadout {
   const candidate = value && typeof value === "object" ? value as Partial<Loadout> : {};
   const valid = (slot: keyof Loadout) => {
@@ -126,7 +136,7 @@ export type Fighter = {
   grapple: Vec3 | null; grappleHeld: boolean; grappleUntil: number; grappleReadyAt: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
-  loadout: Loadout;
+  loadout: Loadout; gadget: Gadget;
   // bot brain
   goal?: Vec3; thinkAt?: number;
   // online: remote players are drawn from network state, never simulated
@@ -162,19 +172,19 @@ function newFighter(id: number, name: string): Fighter {
     id, name, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0,
     hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false,
     sliding: false, slideHeld: false, slideUntil: 0,
-    grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
+    gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
   };
 }
 
-export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT): Game {
+export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple"): Game {
   const g: Game = {
     time: 0, boxes: buildStackyard(), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
     hitMarkerAt: -1, damageAt: -1, spawns: SPAWNS, mode, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
   const player = g.fighters[0];
-  if (player) { player.loadout = normalizeLoadout(loadout); player.weapon = player.loadout.primary; }
+  if (player) { player.loadout = normalizeLoadout(loadout); player.weapon = player.loadout.primary; equipGadget(player, gadget); }
   if (mode === "bots") for (let i = 0; i < TUNING.BOT_COUNT; i++) {
     const f = newFighter(i + 1, BOT_NAMES[i] ?? `Bot ${i}`);
     f.weapon = i % WEAPONS.length;
@@ -314,7 +324,8 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   }
 
   // grapple: press to latch onto geometry in the crosshair, hold to be pulled toward it
-  const grapplePressed = !!inp.grapple && !f.grappleHeld; f.grappleHeld = !!inp.grapple;
+  const grappleActive = f.gadget === "grapple" && !!inp.grapple;
+  const grapplePressed = grappleActive && !f.grappleHeld; f.grappleHeld = grappleActive;
   if (grapplePressed && !f.grapple && g.time >= f.grappleReadyAt) {
     const o = eye(f), d = aimDir(f), t = rayWorld(g, o, d, T.GRAPPLE_RANGE);
     if (t < T.GRAPPLE_RANGE) {
@@ -325,7 +336,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.grapple) {
     const o = eye(f), a = f.grapple;
     const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, dl = Math.hypot(dx, dy, dz) || 1;
-    if (!inp.grapple || dl < T.GRAPPLE_RELEASE_DIST || g.time >= f.grappleUntil) {
+    if (!grappleActive || dl < T.GRAPPLE_RELEASE_DIST || g.time >= f.grappleUntil) {
       f.grapple = null; f.grappleReadyAt = g.time + T.GRAPPLE_COOLDOWN; f.jumpsLeft = Math.max(f.jumpsLeft, 1);
     } else {
       f.vel.x += dx / dl * T.GRAPPLE_PULL * dt; f.vel.y += dy / dl * T.GRAPPLE_PULL * dt; f.vel.z += dz / dl * T.GRAPPLE_PULL * dt;
@@ -341,8 +352,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   if (wallRunning) { f.vel.y = Math.max(f.vel.y - T.WALLRUN_GRAVITY * dt, -1); f.wallTime += dt; }
   else f.vel.y -= T.GRAVITY * dt;
 
-  const s = Math.hypot(f.vel.x, f.vel.z);
-  if (s > T.MAX_SPEED) { f.vel.x *= T.MAX_SPEED / s; f.vel.z *= T.MAX_SPEED / s; }
+  capMovementSpeed(f);
 
   // integrate
   const hx = moveAxis(g, f, "x", f.vel.x * dt);
@@ -368,7 +378,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
       if (!f.wallNormal) { f.vel.y = Math.max(f.vel.y, 1.5); }
       f.wallNormal = n;
       // preserve momentum along the wall
-      const sp = Math.max(along, hs);
+      const sp = Math.min(T.MAX_SPEED, Math.max(along, hs));
       const dx = f.vel.x / (along || 1), dz = f.vel.z / (along || 1);
       f.vel.x = dx * sp; f.vel.z = dz * sp;
     } else if (!n) { f.wallNormal = null; if (f.wallTime < 0) f.wallTime = Math.min(0, f.wallTime + dt); }
@@ -550,6 +560,7 @@ export function stepRockets(g: Game, dt: number) {
         f.vel.x += delta.x / length * impulse;
         f.vel.y += delta.y / length * impulse * TUNING.ROCKET_JUMP_UP_SCALE;
         f.vel.z += delta.z / length * impulse;
+        capMovementSpeed(f);
         f.grounded = false; f.wallNormal = null; f.wallTime = 0;
       }
     }

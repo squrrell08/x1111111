@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, spawn, weaponForSlot, isScoped, aimingFov, type Input } from "./sim";
+import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isScoped, aimingFov, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
 describe("three-slot loadout", () => {
   it("equips exactly one primary, one secondary, and melee in practice and online", () => {
@@ -235,6 +235,22 @@ describe("slide momentum", () => {
 });
 
 describe("grapple", () => {
+  it("only grapples with the Gadget equipped in practice and online, preserves it on respawn and releases on unequip", () => {
+    for (const mode of ["bots", "online"] as const) {
+      const g = createGame(mode, "Pilot", undefined, "none");
+      const p = g.fighters[0]; if (!p) throw new Error("Missing player");
+      g.fighters.length = 1;
+      p.pos = { x: 0, y: 0, z: 22 }; p.yaw = Math.PI; p.pitch = 0.3;
+      stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(p.grapple).toBeNull();
+      equipGadget(p, "grapple");
+      stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(p.grapple).not.toBeNull();
+      equipGadget(p, "none"); expect(p.grapple).toBeNull();
+      spawn(g, p); expect(p.gadget).toBe("none");
+    }
+    expect(normalizeGadget(undefined)).toBe("grapple");
+    expect(normalizeGadget("none")).toBe("none");
+    expect(normalizeGadget("invalid")).toBe("grapple");
+  });
   it("latches onto geometry in the crosshair and pulls the player toward it while held", () => {
     const g = createGame("bots", "Pilot");
     const p = g.fighters[0]!;
@@ -256,5 +272,27 @@ describe("grapple", () => {
     expect(p.grapple).toBeNull();
     expect(TUNING.GRAPPLE_RANGE).toBe(32);
     expect(TUNING.GRAPPLE_COOLDOWN).toBe(1.2);
+  });
+});
+
+describe("45 m/s movement cap", () => {
+  it("allows momentum above the old cap and limits diagonal movement to 45 m/s in both modes", () => {
+    expect(TUNING.MAX_SPEED).toBe(45);
+    for (const mode of ["bots", "online"] as const) {
+      const { g, p } = arena(); g.mode = mode; p.pos.y = 10; p.grounded = false;
+      p.vel = { x: 30, y: 0, z: 0 };
+      stepFighter(g, p, idle, 0.016); expect(p.vel.x).toBe(30);
+      p.vel = { x: 60, y: 0, z: 60 };
+      stepFighter(g, p, idle, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(45);
+    }
+  });
+  it("allows grapple acceleration above 24 m/s but caps it at 45 m/s", () => {
+    expect(TUNING.GRAPPLE_MAX_SPEED).toBe(45);
+    const { g, p } = arena(); p.pos.y = 10; p.grounded = false;
+    p.grapple = { x: 90, y: 11.6, z: 0 }; p.grappleUntil = 10; p.grappleHeld = true;
+    p.vel.x = 30;
+    stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(p.vel.x).toBeGreaterThan(30);
+    p.vel = { x: 60, y: 0, z: 0 };
+    stepFighter(g, p, { ...idle, grapple: true }, 0.016); expect(Math.hypot(p.vel.x, p.vel.z)).toBeLessThanOrEqual(45);
   });
 });

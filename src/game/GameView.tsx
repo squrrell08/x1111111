@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, weaponForSlot, isScoped, aimingFov, type Loadout, type Game, type Input, type Box } from "./sim";
+import { createGame, step, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isScoped, aimingFov, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
 
@@ -17,9 +17,9 @@ const DEFAULT_BINDS: Binds = { forward: "KeyW", back: "KeyS", left: "KeyA", righ
   grapple: "KeyQ", reload: "KeyR", slot1: "Digit1", slot2: "Digit2", slot3: "Digit3", scoreboard: "Tab" };
 const keyLabel = (c: string) => c.replace(/^Key/, "").replace(/^Digit/, "").replace(/Left$|Right$/, (m) => ` ${m[0]}`).replace(/^Control/, "Ctrl");
 let binds: Binds = { ...DEFAULT_BINDS };
-type Settings = { binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
+type Settings = { gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
   shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean };
-const DEFAULTS: Settings = { binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
+const DEFAULTS: Settings = { gadget: "grapple", binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
   shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true };
 const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
@@ -266,6 +266,7 @@ export default function GameView() {
   const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
   const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings">("play");
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
   const [showBoard, setShowBoard] = useState(false);
   const [name, setName] = useState("Player");
@@ -298,7 +299,7 @@ export default function GameView() {
     net.current?.close();
     const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
     if (!clean) { setNetMsg("Enter an invite code"); return; }
-    const g = createGame("online", name.trim().slice(0, 16) || "Player", loadout);
+    const g = createGame("online", name.trim().slice(0, 16) || "Player", loadout, settings.gadget);
     game.current = g;
     net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
@@ -318,9 +319,11 @@ export default function GameView() {
 
   useEffect(() => {
     const saved = localStorage.getItem("gamma-settings");
-    if (saved) try { const v = JSON.parse(saved); setSettings({ ...DEFAULTS, ...v, binds: { ...DEFAULT_BINDS, ...v.binds } }); } catch { /* ignore */ }
+    if (saved) try { const v = JSON.parse(saved); setSettings({ ...DEFAULTS, ...v, gadget: normalizeGadget(v.gadget), binds: { ...DEFAULT_BINDS, ...v.binds } }); } catch { /* ignore */ }
+    setSettingsLoaded(true);
   }, []);
-  useEffect(() => { localStorage.setItem("gamma-settings", JSON.stringify(settings)); binds = settings.binds; }, [settings]);
+  useEffect(() => { if (!settingsLoaded) return; localStorage.setItem("gamma-settings", JSON.stringify(settings)); binds = settings.binds; }, [settings, settingsLoaded]);
+  useEffect(() => { const player = game.current.fighters[0]; if (player) equipGadget(player, settings.gadget); }, [settings.gadget]);
   const rebinding = useRef<Action | null>(null);
   const [listening, setListening] = useState<Action | null>(null);
   useEffect(() => {
@@ -362,7 +365,7 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout); lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout, settings.gadget); lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     const next = normalizeLoadout({ ...loadout, [slot]: id });
     setLoadout(next); localStorage.setItem("gamma-loadout", JSON.stringify(next));
@@ -526,6 +529,17 @@ export default function GameView() {
             {tab === "settings" && (
               <div className="max-w-lg space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
+                <section className="space-y-3 border-b border-border pb-5" aria-label="Gadget">
+                  <h3 className="font-display text-xl uppercase">Gadget</h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["grapple", "none"] as const).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
+                      onClick={() => setSettings({ ...settings, gadget })}
+                      className={`h-auto min-h-20 flex-col gap-1 rounded-none border whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
+                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : "None"}</span>
+                      <span className="text-xs text-muted-foreground">{settings.gadget === gadget ? "Equipped" : gadget === "grapple" ? "32 m range" : "Empty slot"}</span>
+                    </Button>)}
+                  </div>
+                </section>
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
                 <Slider label="Crosshair size" min={2} max={20} step={1} value={settings.crossSize} onChange={(v) => setSettings({ ...settings, crossSize: v })} />
