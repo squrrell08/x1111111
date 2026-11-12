@@ -126,17 +126,17 @@ describe("sniper scope", () => {
     const { p } = arena(); p.weapon = 5;
     expect(isScoped(p, true)).toBe(true); expect(aimingFov(p, true, 100)).toBe(25);
     expect(aimingFov(p, false, 100)).toBe(100);
-    p.weapon = 9; expect(isScoped(p, true)).toBe(false); expect(aimingFov(p, true, 110)).toBe(82.5);
+    p.weapon = 9; expect(isScoped(p, true)).toBe(false); expect(aimingFov(p, true, 110)).toBe(110);
     p.weapon = 5; p.alive = false; expect(isScoped(p, true)).toBe(false);
     p.alive = true; p.reloadUntil = 2; expect(isScoped(p, true)).toBe(false);
   });
-  it("lets every weapon aim with irons, red dots, scopes or melee focus, and clears on release, death and reload", () => {
+  it("only allows marksman and sniper aiming, and clears on release, death and reload", () => {
     const { p } = arena();
     const sights = ["red-dot", "red-dot", "iron", "focus", "scope", "scope", "red-dot", "iron", "iron", "iron"];
     WEAPONS.forEach((_, id) => {
       p.weapon = id; p.alive = true; p.reloadUntil = 0;
-      expect(weaponSight(id)).toBe(sights[id]); expect(isAiming(p, true)).toBe(true);
-      expect(aimingFov(p, true, 100)).toBeLessThan(100);
+      expect(weaponSight(id)).toBe(sights[id]); expect(isAiming(p, true)).toBe(id === 4 || id === 5);
+      expect(aimingFov(p, true, 100)).toBe(id === 4 ? 40 : id === 5 ? 25 : 100);
       expect(aimingFov(p, false, 100)).toBe(100);
       p.alive = false; expect(isAiming(p, true)).toBe(false);
       p.alive = true; p.reloadUntil = 1; expect(aimingFov(p, true, 100)).toBe(100);
