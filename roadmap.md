@@ -21,4 +21,4 @@
 - [x] Add rebindable Shift sprint and buff Stim while keeping the 30 m/s cap and 15-second cooldown.
 - [x] Restore the original arena and alternate maps each completed practice and online round.
 - [x] Test movement and rotation; verify sprint, Stim and both arenas in play, including synchronized two-player rounds.
-- [x] Make Longshot-50 one-shot at any range, reduce its capacity to three rounds, lengthen its model, and test it.
+- [x] Make Longshot-50 one-shot at any range, reduce its capacity to three rounds, lengthen its model, and test it.- [x] Add GammaCoins (10/kill, 250/win), a 5-skin store, and a collapsed loadout picker.
