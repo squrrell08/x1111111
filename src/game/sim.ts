@@ -39,7 +39,7 @@ export const TUNING = {
   SLIDE_EYE: 0.8,
   MOMENTUM_DRAG: 0.9,
   KILLS_TO_WIN: 20,
-  MATCH_TIME: 8 * 60,
+  MATCH_TIME: 5 * 60,
   RESPAWN_TIME: 2,
   BOT_COUNT: 5,
   SCOPE_FOV: 25,
@@ -118,6 +118,15 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
 export type MapId = "classic" | "gallery" | "foundry";
 export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks" };
 export const MAP_ROTATION: readonly MapId[] = ["gallery", "classic", "foundry"];
+/** Next map from post-game votes (netId/voter -> map). Most votes wins; ties and no votes fall back to rotation order. */
+export function tallyMapVotes(votes: Record<string, MapId>, current: MapId): MapId {
+  const counts = new Map<MapId, number>();
+  for (const m of Object.values(votes)) if (MAP_ROTATION.includes(m)) counts.set(m, (counts.get(m) ?? 0) + 1);
+  const top = Math.max(0, ...counts.values());
+  if (top === 0) return nextMap(current);
+  const order = [...Array(MAP_ROTATION.length)].map((_, i) => MAP_ROTATION[(MAP_ROTATION.indexOf(current) + 1 + i) % MAP_ROTATION.length]!);
+  return order.find((m) => counts.get(m) === top)!;
+}
 export function nextMap(map: MapId): MapId { return MAP_ROTATION[(MAP_ROTATION.indexOf(map) + 1) % MAP_ROTATION.length] ?? "gallery"; }
 
 // Original Stackyard blockout, retained alongside the two-level arena.

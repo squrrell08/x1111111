@@ -4,7 +4,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TUNING, WEAPONS, applyRemoteDeath, applyRemoteHit, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
+  TUNING, WEAPONS, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
 } from "./sim";
 
 export const MAX_PLAYERS = 10;
@@ -51,6 +51,9 @@ export class NetSession {
   private lastBeat = 0;
   private joinedAt = Date.now();
   private appliedRoundId = "";
+  /** post-game map votes for the ended match, keyed by presence id */
+  votes: Record<string, MapId> = {};
+  myVote: MapId | null = null;
 
   constructor(
     readonly code: string,
@@ -73,6 +76,9 @@ export class NetSession {
       })
       .on("broadcast", { event: "death" }, ({ payload }) => {
         if (payload.round === this.match.id) applyRemoteDeath(this.getGame(), payload.from, payload.killer, payload.weapon, this.myId);
+      })
+      .on("broadcast", { event: "vote" }, ({ payload }) => {
+        if (payload.round === this.match.id && this.match.status === "ended" && MAP_ROTATION.includes(payload.map)) this.votes[payload.from] = payload.map;
       })
       .on("broadcast", { event: "match" }, ({ payload }) => {
         if (this.roster.slice().sort((a, b) => a.id.localeCompare(b.id))[0]?.id === payload.coordinator) this.adoptMatch(payload as MatchWire);
@@ -107,7 +113,10 @@ export class NetSession {
     const g = this.getGame(), now = Date.now();
     const isNew = w.id !== this.appliedRoundId;
     if (w.mapId !== "classic" && w.mapId !== "gallery" && w.mapId !== "foundry") return;
+    const prevId = this.match.id;
+    if (prevId !== w.id) { this.votes = {}; this.myVote = null; }
     this.match = { ...w, endsAt: now + w.remaining, nextAt: now + w.nextIn };
+    if (w.id !== this.match.id || w.status === "live") { if (w.status !== "ended") { this.votes = {}; this.myVote = null; } }
     if (isNew && w.status === "live") {
       resetRound(g, w.mapId); this.appliedRoundId = w.id;
     }
@@ -137,7 +146,7 @@ export class NetSession {
         changed = true;
       } else if (n < MIN_PLAYERS) { this.match = { ...m, status: "waiting" }; changed = true; }
     } else if (m.status === "ended" && now >= m.nextAt) {
-      this.match = { ...m, status: "waiting", mapId: nextMap(m.mapId) }; // next tick starts a new one if enough players
+      this.match = { ...m, status: "waiting", mapId: this.votedMap() }; // next tick starts a new one if enough players
       changed = true;
     }
     if (changed || now - this.lastCoord > 2000) {
@@ -171,6 +180,18 @@ export class NetSession {
       this.lastBeat = now;
       void supabase.rpc("room_heartbeat", { _code: this.code, _players: this.roster.length });
     }
+  }
+
+  /** Cast or change this player's vote for the next map. */
+  vote(map: MapId) {
+    if (this.match.status !== "ended") return;
+    this.myVote = map; this.votes[this.myId] = map;
+    this.send("vote", { round: this.match.id, from: this.myId, map });
+  }
+  /** Only votes from players still in the room count. */
+  votedMap() {
+    const live = Object.fromEntries(Object.entries(this.votes).filter(([id]) => this.roster.some((r) => r.id === id)));
+    return tallyMapVotes(live, this.match.mapId);
   }
 
   get matchKey() { return `${this.code}:${this.match.id}`; }
