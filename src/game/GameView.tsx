@@ -488,7 +488,7 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
-          <p className="font-display text-2xl uppercase text-primary">+{lastReward} GammaCoins</p>
+          {profile ? <p className="font-display text-2xl uppercase text-primary">+{lastReward} GammaCoins</p> : <p className="text-sm text-muted-foreground">Sign in to earn GammaCoins.</p>}
           <Board g={g} inline />
           {ns ? (
             <>
