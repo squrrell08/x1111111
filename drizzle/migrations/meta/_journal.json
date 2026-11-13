@@ -15,6 +15,13 @@
       "when": 1794576091224,
       "tag": "0001_player_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794576722941,
+      "tag": "0002_verified_stats",
+      "breakpoints": true
     }
   ]
 }

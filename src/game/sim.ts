@@ -215,6 +215,10 @@ export type Fighter = {
   goal?: Vec3; thinkAt?: number;
   // online: remote players are drawn from network state, never simulated
   netId?: string; remote?: boolean; target?: Vec3;
+  /** account id broadcast by signed-in remote players */
+  uid?: string | undefined;
+  /** online: damage this life received, keyed by attacker netId (victim-owned, reported on death) */
+  dmgTaken?: Record<string, number>;
 };
 
 export type Hit = { t: number; from: Vec3; to: Vec3; byPlayer: boolean };
@@ -232,7 +236,7 @@ export type Game = {
 };
 export type NetEvent =
   | { type: "hit"; target: string; dmg: number }
-  | { type: "death"; killer: string | null; weapon: string };
+  | { type: "death"; killer: string | null; weapon: string; dmg?: Record<string, number> };
 
 const SPAWNS: Vec3[] = [
   { x: -27, y: 0, z: -27 }, { x: 27, y: 0, z: -27 }, { x: -27, y: 0, z: 27 }, { x: 27, y: 0, z: 27 },
@@ -299,7 +303,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -310,6 +314,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
   f.sliding = s.sliding === true;
   if (typeof s.s === "string") f.skin = s.s.slice(0, 16);
+  f.uid = typeof s.u === "string" && /^[0-9a-f-]{36}$/.test(s.u) ? s.u : undefined;
 }
 
 export function removeRemote(g: Game, netId: string) {
@@ -577,6 +582,10 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
     if (by.id === 0 && target.netId) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId, dmg: Math.round(amt) }); }
     return;
   }
+  if (g.mode === "online" && target.id === 0 && by.netId && by !== target) {
+    const t = (target.dmgTaken ??= {});
+    t[by.netId] = (t[by.netId] ?? 0) + Math.max(0, Math.min(amt, target.hp));
+  }
   target.hp -= amt;
   if (by.id === 0) g.hitMarkerAt = g.time;
   if (target.id === 0) g.damageAt = g.time;
@@ -588,7 +597,8 @@ function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapo
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this
-    g.outbox.push({ type: "death", killer: by?.netId ?? null, weapon: by ? weaponName : "" });
+    g.outbox.push({ type: "death", killer: by?.netId ?? null, weapon: by ? weaponName : "", dmg: { ...(f.dmgTaken ?? {}) } });
+    f.dmgTaken = {};
     g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${weaponName})` : `${f.name} fell` });
     return;
   }
