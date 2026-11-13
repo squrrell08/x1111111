@@ -1,4 +1,5 @@
 // Pure game rules: no React, no three.js.
+import { freshRecoil, kickRecoil, recoverRecoil, type RecoilState } from "./recoil";
 export type Vec3 = { x: number; y: number; z: number };
 export type Box = { min: Vec3; max: Vec3; kind: "floor" | "container" | "wall" | "bridge" | "booth" };
 
@@ -219,6 +220,7 @@ export type Fighter = {
   stimHeld: boolean; stimUntil: number; stimReadyAt: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
+  recoil: RecoilState;
   loadout: Loadout; gadget: Gadget; skin?: string;
   // bot brain
   goal?: Vec3; thinkAt?: number;
@@ -275,6 +277,7 @@ function newFighter(id: number, name: string): Fighter {
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     stimHeld: false, stimUntil: 0, stimReadyAt: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
+    recoil: freshRecoil(),
   };
 }
 
@@ -360,6 +363,7 @@ export function spawn(g: Game, f: Fighter) {
   }
   f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
   f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
+  f.recoil = freshRecoil();
   f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
   f.sprinting = false;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
@@ -404,7 +408,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   }
   f.sprinting = f.alive && !!inp.sprint && inp.fwd > 0 && !inp.slide;
   const walkSpeed = (f.sprinting ? T.SPRINT_SPEED : T.WALK_SPEED) * (f.gadget === "stim" && g.time < f.stimUntil ? T.STIM_SPEED_MULTIPLIER : 1);
-  if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; }
+  if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; f.recoil = freshRecoil(); }
   const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
   // forward = -z rotated by yaw
   let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
@@ -518,6 +522,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   // weapons
   const w = WEAPONS[f.weapon];
   if (!w) return;
+  recoverRecoil(f.recoil, g.time, dt, w.rpm);
   if (w.melee) {
     const swing = inp.fire && !f.triggerHeld;
     f.triggerHeld = inp.fire;
@@ -530,14 +535,15 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   f.triggerHeld = inp.fire;
   if (canFire && !f.reloadUntil && g.time >= f.nextShot) {
     if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload;
-    else { f.ammo[f.weapon] = f.ammo[f.weapon]! - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); }
+    else { f.ammo[f.weapon] = (f.ammo[f.weapon] ?? 0) - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); kickRecoil(f.recoil, f.weapon, g.time); }
   }
 }
 
 export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + (f.sliding ? TUNING.SLIDE_EYE : TUNING.EYE), z: f.pos.z }; }
 export function aimDir(f: Fighter): Vec3 {
-  const cp = Math.cos(f.pitch);
-  return { x: -Math.sin(f.yaw) * cp, y: Math.sin(f.pitch), z: -Math.cos(f.yaw) * cp };
+  const pitch = Math.max(-1.5, Math.min(1.5, f.pitch + f.recoil.pitch)), yaw = f.yaw + f.recoil.yaw;
+  const cp = Math.cos(pitch);
+  return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
 }
 
 function rayBox(o: Vec3, d: Vec3, mn: Vec3, mx: Vec3): number {
@@ -565,9 +571,14 @@ function fire(g: Game, f: Fighter, w: Weapon) {
     return;
   }
   const moving = Math.hypot(f.vel.x, f.vel.z) > 1 || !f.grounded;
-  const spread = w.spread * (f.id === 0 ? 1 : 2.2) * (moving ? 1.25 : 1);
+  // Stationary single-projectile shots follow the pattern exactly; movement still reduces accuracy.
+  const spread = w.spread * (f.id === 0 ? (moving ? 1.25 : 0) : 2.2);
   for (let p = 0; p < w.pellets; p++) {
-    const d = { x: base.x + (Math.random() - 0.5) * 2 * spread, y: base.y + (Math.random() - 0.5) * 2 * spread, z: base.z + (Math.random() - 0.5) * 2 * spread };
+    const pelletAngle = p * 2.399963229728653, pelletRadius = w.pellets > 1 ? Math.sqrt(p / (w.pellets - 1)) * w.spread : 0;
+    const yaw = f.yaw + f.recoil.yaw;
+    const horizontal = Math.cos(pelletAngle) * pelletRadius, vertical = Math.sin(pelletAngle) * pelletRadius;
+    const jitter = () => spread ? (Math.random() - 0.5) * 2 * spread : 0;
+    const d = { x: base.x + Math.cos(yaw) * horizontal + jitter(), y: base.y + vertical + jitter(), z: base.z - Math.sin(yaw) * horizontal + jitter() };
     const l = Math.hypot(d.x, d.y, d.z); d.x /= l; d.y /= l; d.z /= l;
     let t = rayWorld(g, o, d, w.range), target: Fighter | null = null, head = false;
     for (const e of g.fighters) {

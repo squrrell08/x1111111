@@ -108,7 +108,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       return -(p.wallNormal.x * rx + p.wallNormal.z * rz) * 0.18;
     })() : 0;
     tilt.current += (targetTilt - tilt.current) * (1 - Math.exp(-10 * dt));
-    cam.rotation.set(p.pitch, p.yaw, tilt.current, "YXZ");
+    cam.rotation.set(Math.max(-1.5, Math.min(1.5, p.pitch + p.recoil.pitch)), p.yaw + p.recoil.yaw, tilt.current, "YXZ");
 
     const lerpK = 1 - Math.exp(-12 * dt);
     g.fighters.slice(1).forEach((f, i) => {
