@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
-import { accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
+import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { SKINS, skinById, matchReward, normalizeWallet, buySkin, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
@@ -403,10 +403,15 @@ export default function GameView() {
         rewarded.current = token;
         const me = g.fighters[0]!;
         const won = g.over.winners.length === 1 && g.over.winners[0] === me.name;
-        if (!profile) setLastReward(0);
+        // Only online matches pay out; coins and stats are credited by the backend from verified deaths.
+        if (!profile || g.mode !== "online") setLastReward(0);
         else {
-          setLastReward(matchReward(me.kills, won));
-          void supabase.rpc("award_match", { _kills: me.kills, _won: won }).then(({ data }) => { if (data) { const pr = profileFromRow(data); setProfile(pr); setWalletState(pr.wallet); } });
+          setLastReward(matchReward(me.kills, false));
+          const session = net.current;
+          void (async () => {
+            if (won && session && await session.claimWin()) setLastReward(matchReward(me.kills, true));
+            await loadProfile();
+          })();
         }
       }
     }
@@ -488,7 +493,9 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
-          {profile ? <p className="font-display text-2xl uppercase text-primary">+{lastReward} GammaCoins</p> : <p className="text-sm text-muted-foreground">Sign in to earn GammaCoins.</p>}
+          {!profile ? <p className="text-sm text-muted-foreground">Sign in to earn GammaCoins.</p>
+            : g.mode !== "online" ? <p className="text-sm text-muted-foreground">Bot matches don't earn GammaCoins or count toward stats.</p>
+            : <p className="font-display text-2xl uppercase text-primary">≈ +{lastReward} GammaCoins</p>}
           <Board g={g} inline />
           {ns ? (
             <>
@@ -620,6 +627,11 @@ export default function GameView() {
                   <div className="space-y-3 border border-border p-4">
                     <p>Signed in as <b className="text-primary">{profile.username}</b></p>
                     <p className="text-sm text-muted-foreground">{wallet.coins} GC · {wallet.owned.length} skins owned</p>
+                    <dl aria-label="Career stats" className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
+                      {[["Kills", profile.stats.kills], ["Deaths", profile.stats.deaths], ["K/D", kdRatio(profile.stats)], ["Assists", profile.stats.assists], ["Damage", profile.stats.damage]].map(([k, v]) => (
+                        <div key={k} className="bg-card/60 px-2 py-2"><dt className="text-xs uppercase text-muted-foreground">{k}</dt><dd className="font-display text-2xl">{v}</dd></div>))}
+                    </dl>
+                    <p className="text-xs text-muted-foreground">Online matches only. Bot matches don't count.</p>
                     <button className="btn-ghost" onClick={signOut}>Sign out</button>
                   </div>
                 ) : (

@@ -236,7 +236,7 @@ export type Game = {
 };
 export type NetEvent =
   | { type: "hit"; target: string; dmg: number }
-  | { type: "death"; killer: string | null; weapon: string };
+  | { type: "death"; killer: string | null; weapon: string; dmg?: Record<string, number> };
 
 const SPAWNS: Vec3[] = [
   { x: -27, y: 0, z: -27 }, { x: 27, y: 0, z: -27 }, { x: -27, y: 0, z: 27 }, { x: 27, y: 0, z: 27 },

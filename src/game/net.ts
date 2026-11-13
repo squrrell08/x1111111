@@ -58,6 +58,8 @@ export class NetSession {
     private name: string,
     private getGame: () => Game,
     private onFull: () => void,
+    /** signed-in account id; guests are null and never earn */
+    private uid: string | null = null,
   ) {
     this.channel = supabase.channel(`gamma:${code}`, {
       config: { broadcast: { self: false }, presence: { key: this.myId } },
@@ -150,7 +152,10 @@ export class NetSession {
     const now = Date.now(), g = this.getGame();
     for (const ev of g.outbox.splice(0)) {
       if (ev.type === "hit") this.send("hit", { round: this.match.id, from: this.myId, target: ev.target, dmg: ev.dmg });
-      else this.send("death", { round: this.match.id, from: this.myId, killer: ev.killer, weapon: ev.weapon });
+      else {
+        this.send("death", { round: this.match.id, from: this.myId, killer: ev.killer, weapon: ev.weapon });
+        if (this.uid && this.match.status === "live") this.reportDeath(ev.killer, ev.dmg ?? {});
+      }
     }
     if (this.isCoordinator) this.coordinate(now);
     const interval = 1000 / tickHz(Math.max(1, this.roster.length));
@@ -159,13 +164,31 @@ export class NetSession {
       const me = g.fighters[0]!, q = (v: number) => Math.round(v * 100) / 100;
       this.send("state", {
         round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
-        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin,
+        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined,
       });
     }
     if (this.isPublic && this.isCoordinator && now - this.lastBeat > 5000) {
       this.lastBeat = now;
       void supabase.rpc("room_heartbeat", { _code: this.code, _players: this.roster.length });
     }
+  }
+
+  get matchKey() { return `${this.code}:${this.match.id}`; }
+
+  /** The victim reports its own death so the backend can credit kills, assists and damage to others. */
+  private reportDeath(killerNetId: string | null, dmg: Record<string, number>) {
+    const g = this.getGame(), uidOf = (netId: string) => g.fighters.find((f) => f.netId === netId)?.uid;
+    const byUid: Record<string, number> = {};
+    for (const [netId, amt] of Object.entries(dmg)) { const u = uidOf(netId); if (u) byUid[u] = (byUid[u] ?? 0) + Math.round(amt); }
+    const killer = killerNetId ? uidOf(killerNetId) ?? null : null;
+    void supabase.rpc("report_death", { _match: this.matchKey, _killer: killer as string, _damage: byUid });
+  }
+
+  /** Asks the backend to verify and pay the win bonus for the current match. */
+  async claimWin() {
+    if (!this.uid) return false;
+    const { data } = await supabase.rpc("claim_win", { _match: this.matchKey });
+    return data === true;
   }
 
   close() {
