@@ -3,6 +3,8 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { supabase } from "@/integrations/supabase/client";
+import { accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { SKINS, skinById, matchReward, normalizeWallet, buySkin, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
@@ -227,7 +229,7 @@ export default function GameView() {
   const game = useRef<Game>(createGame());
   const [, force] = useState(0);
   const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
-  const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings">("play");
+  const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings" | "account">("play");
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
@@ -236,8 +238,40 @@ export default function GameView() {
   const [open, setOpen] = useState<string | null>(null);
   const [lastReward, setLastReward] = useState(0);
   const rewarded = useRef("");
-  const setWallet = (w: Wallet) => { setWalletState(w); localStorage.setItem("gamma-wallet", JSON.stringify(w)); };
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authUser, setAuthUser] = useState(""); const [authPass, setAuthPass] = useState(""); const [authMsg, setAuthMsg] = useState("");
   const [name, setName] = useState("Player");
+  const guestCallsign = useRef("Pilot-000");
+  const applyProfile = (pr: Profile | null) => {
+    setProfile(pr);
+    if (pr) { setWalletState(pr.wallet); setLoadout(pr.loadout); setName(pr.displayName); setSettings((st) => ({ ...st, gadget: pr.gadget })); }
+    else { setWalletState(DEFAULT_WALLET); setLoadout({ ...GUEST_LOADOUT }); setName(guestCallsign.current); setSettings((st) => ({ ...st, gadget: GUEST_GADGET })); }
+  };
+  const loadProfile = async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { applyProfile(null); return; }
+    const { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
+    applyProfile(data ? profileFromRow(data) : null);
+  };
+  const savePlayer = async (over: { name?: string; equipped?: string; loadout?: Loadout; gadget?: Gadget }) => {
+    if (!profile) return;
+    const { data } = await supabase.rpc("save_player", { _display_name: over.name ?? name, _equipped: over.equipped ?? wallet.equipped, _loadout: over.loadout ?? loadout, _gadget: over.gadget ?? settings.gadget });
+    if (data) setProfile(profileFromRow(data));
+  };
+  const submitAuth = async () => {
+    const err = usernameError(authUser); if (err) { setAuthMsg(err); return; }
+    if (authPass.length < 6) { setAuthMsg("Password must be at least 6 characters"); return; }
+    setAuthMsg("…");
+    const email = accountEmail(authUser);
+    const res = authMode === "signup"
+      ? await supabase.auth.signUp({ email, password: authPass, options: { data: { username: authUser.trim() } } })
+      : await supabase.auth.signInWithPassword({ email, password: authPass });
+    if (res.error) { setAuthMsg(authMode === "signup" && /registered|exists/i.test(res.error.message) ? "That name is taken" : authMode === "signin" ? "Wrong name or password" : res.error.message); return; }
+    setAuthPass(""); setAuthMsg(""); await loadProfile();
+  };
+  const signOut = async () => { await supabase.auth.signOut(); applyProfile(null); };
+  const setWallet = (w: Wallet) => { setWalletState(w); };
   const [joinCode, setJoinCode] = useState("");
   const [netMsg, setNetMsg] = useState("");
   const [copied, setCopied] = useState(false);
@@ -260,14 +294,12 @@ export default function GameView() {
   }, []);
 
   useEffect(() => {
-    try { setWalletState(normalizeWallet(JSON.parse(localStorage.getItem("gamma-wallet") ?? "null"))); } catch { /* default wallet */ }
-    const savedLoadout = localStorage.getItem("gamma-loadout");
-    if (savedLoadout) try { setLoadout(normalizeLoadout(JSON.parse(savedLoadout))); } catch { /* use default loadout */ }
-    const n = localStorage.getItem("gamma-name");
-    setName(n || `Pilot-${Math.floor(Math.random() * 900 + 100)}`);
+    guestCallsign.current = guestName(); setName(guestCallsign.current);
+    void loadProfile();
+    const { data: sub } = supabase.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") applyProfile(null); });
     const room = new URL(window.location.href).searchParams.get("room");
     if (room) setJoinCode(room.toUpperCase().slice(0, 8));
-    return () => net.current?.close();
+    return () => { net.current?.close(); sub.subscription.unsubscribe(); };
   }, []);
 
   const setRoomInUrl = (code: string | null) => {
@@ -283,8 +315,8 @@ export default function GameView() {
     net.current?.close();
     const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
     if (!clean) { setNetMsg("Enter an invite code"); return; }
-    const g = createGame("online", name.trim().slice(0, 16) || "Player", loadout, settings.gadget);
-    g.fighters[0]!.skin = wallet.equipped;
+    const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
+    g.fighters[0]!.skin = profile ? wallet.equipped : "default";
     game.current = g;
     net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
@@ -352,10 +384,11 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout, settings.gadget, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
+    if (!profile) return;
     const next = normalizeLoadout({ ...loadout, [slot]: id });
-    setLoadout(next); localStorage.setItem("gamma-loadout", JSON.stringify(next));
+    setLoadout(next); void savePlayer({ loadout: next });
   };
 
   const g = game.current, p = g.fighters[0]!, w = WEAPONS[p.weapon]!;
@@ -369,9 +402,12 @@ export default function GameView() {
       if (rewarded.current !== token) {
         rewarded.current = token;
         const me = g.fighters[0]!;
-        const reward = matchReward(me.kills, g.over.winners.length === 1 && g.over.winners[0] === me.name);
-        setLastReward(reward);
-        setWalletState((w) => { const n = { ...w, coins: w.coins + reward }; localStorage.setItem("gamma-wallet", JSON.stringify(n)); return n; });
+        const won = g.over.winners.length === 1 && g.over.winners[0] === me.name;
+        if (!profile) setLastReward(0);
+        else {
+          setLastReward(matchReward(me.kills, won));
+          void supabase.rpc("award_match", { _kills: me.kills, _won: won }).then(({ data }) => { if (data) { const pr = profileFromRow(data); setProfile(pr); setWalletState(pr.wallet); } });
+        }
       }
     }
   }, [g, g.over]);
@@ -482,7 +518,7 @@ export default function GameView() {
           <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
             <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
             <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.2 · online FFA</p>
-            {(["play", "loadout", "store", "settings"] as const).map((t) => (
+            {(["play", "loadout", "store", "settings", "account"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
             ))}
@@ -500,7 +536,9 @@ export default function GameView() {
                   <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
                 </ul>
                 <label className="block text-sm">Callsign
-                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2" maxLength={16} value={name} onChange={(e) => { setName(e.target.value); localStorage.setItem("gamma-name", e.target.value); }} /></label>
+                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2 disabled:opacity-60" maxLength={16} value={name} disabled={!profile}
+                    onChange={(e) => setName(e.target.value)} onBlur={() => void savePlayer({ name })} />
+                  {!profile && <span className="mt-1 block text-xs text-muted-foreground">Sign in to change your callsign.</span>}</label>
                 <div className="space-y-3 border border-border p-4">
                   <div className="font-display text-lg uppercase">Online · up to {MAX_PLAYERS} players</div>
                   <div className="flex flex-wrap gap-2">
@@ -520,6 +558,7 @@ export default function GameView() {
             {tab === "loadout" && (
               <div className="max-w-2xl space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
+                {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests use the default kit. <button className="underline" onClick={() => setTab("account")}>Sign in</button> to customise your loadout.</p>}
                 {LOADOUT_SLOTS.map((slot, index) => (
                   <section key={slot} className="space-y-2 border-t border-border pt-4" aria-label={slot}>
                     <h3 className="flex items-center justify-between font-display text-lg uppercase"><span>{slot}</span><span className="text-sm text-muted-foreground">{String(index + 1).padStart(2, "0")}</span></h3>
@@ -528,9 +567,9 @@ export default function GameView() {
                         const wp = WEAPONS[id];
                         if (!wp) return null;
                         const selected = loadout[slot] === id;
-                        return <Button variant="ghost" key={id} onClick={() => { if (SLOT_WEAPONS[slot].length < 2) return; if (open !== slot) { setOpen(slot); return; } selectWeapon(slot, id); setOpen(null); }} aria-pressed={selected}
+                        return <Button variant="ghost" key={id} onClick={() => { if (!profile || SLOT_WEAPONS[slot].length < 2) return; if (open !== slot) { setOpen(slot); return; } selectWeapon(slot, id); setOpen(null); }} aria-pressed={selected}
                           className={`flex h-auto min-h-24 w-full flex-col items-start gap-2 whitespace-normal rounded-none border px-4 py-3 text-left ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
-                          <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped{open !== slot && SLOT_WEAPONS[slot].length > 1 ? " · Change ▾" : ""}</span>}</span>
+                          <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped{open !== slot && profile && SLOT_WEAPONS[slot].length > 1 ? " · Change ▾" : ""}</span>}</span>
                           <span className="text-xs text-muted-foreground">{wp.cls} · {wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag`}</span>
                           {!wp.melee && <span className="text-xs text-muted-foreground">{wp.rocket ? `${wp.rocket.radius} m blast · ${wp.rocket.speed} m/s` : `${wp.auto ? "Automatic" : "Single fire"} · ${wp.rpm} rpm`} · {wp.reload}s reload</span>}
                         </Button>;
@@ -542,9 +581,9 @@ export default function GameView() {
                   <h3 className="font-display text-xl uppercase">Gadget</h3>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {(["grapple", "stim", "none"] as const).filter((gd) => open === "gadget" || settings.gadget === gd).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
-                      onClick={() => { if (open !== "gadget") { setOpen("gadget"); return; } setSettings({ ...settings, gadget }); setOpen(null); }}
+                      onClick={() => { if (!profile) return; if (open !== "gadget") { setOpen("gadget"); return; } setSettings({ ...settings, gadget }); void savePlayer({ gadget }); setOpen(null); }}
                       className={`h-auto min-h-24 items-start flex-col gap-2 rounded-none border px-4 py-3 text-left whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
-                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped{open !== "gadget" ? " · Change ▾" : ""}</span>}</span>
+                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped{open !== "gadget" && profile ? " · Change ▾" : ""}</span>}</span>
                       <span className="text-xs text-muted-foreground">{gadget === "grapple" ? "32 m range · 1.2s cooldown" : gadget === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed for ${TUNING.STIM_DURATION}s · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot"}</span>
                     </Button>)}
                   </div>
