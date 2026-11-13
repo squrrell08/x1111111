@@ -14,38 +14,92 @@ export type Database = {
   }
   public: {
     Tables: {
+      match_deaths: {
+        Row: {
+          created_at: string
+          id: number
+          killer: string | null
+          match_key: string
+          victim: string
+        }
+        Insert: {
+          created_at?: string
+          id?: never
+          killer?: string | null
+          match_key: string
+          victim: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          killer?: string | null
+          match_key?: string
+          victim?: string
+        }
+        Relationships: []
+      }
+      match_wins: {
+        Row: {
+          created_at: string
+          match_key: string
+          winner: string
+        }
+        Insert: {
+          created_at?: string
+          match_key: string
+          winner: string
+        }
+        Update: {
+          created_at?: string
+          match_key?: string
+          winner?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
+          assists: number
           coins: number
           created_at: string
+          damage_dealt: number
+          deaths: number
           display_name: string
           equipped: string
           gadget: string
           id: string
+          kills: number
           last_reward_at: string | null
           loadout: Json
           owned: string[]
           username: string
         }
         Insert: {
+          assists?: number
           coins?: number
           created_at?: string
+          damage_dealt?: number
+          deaths?: number
           display_name: string
           equipped?: string
           gadget?: string
           id: string
+          kills?: number
           last_reward_at?: string | null
           loadout?: Json
           owned?: string[]
           username: string
         }
         Update: {
+          assists?: number
           coins?: number
           created_at?: string
+          damage_dealt?: number
+          deaths?: number
           display_name?: string
           equipped?: string
           gadget?: string
           id?: string
+          kills?: number
           last_reward_at?: string | null
           loadout?: Json
           owned?: string[]
@@ -85,12 +139,16 @@ export type Database = {
       award_match: {
         Args: { _kills: number; _won: boolean }
         Returns: {
+          assists: number
           coins: number
           created_at: string
+          damage_dealt: number
+          deaths: number
           display_name: string
           equipped: string
           gadget: string
           id: string
+          kills: number
           last_reward_at: string | null
           loadout: Json
           owned: string[]
@@ -106,12 +164,16 @@ export type Database = {
       buy_skin: {
         Args: { _skin: string }
         Returns: {
+          assists: number
           coins: number
           created_at: string
+          damage_dealt: number
+          deaths: number
           display_name: string
           equipped: string
           gadget: string
           id: string
+          kills: number
           last_reward_at: string | null
           loadout: Json
           owned: string[]
@@ -124,7 +186,12 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      claim_win: { Args: { _match: string }; Returns: boolean }
       matchmake: { Args: never; Returns: string }
+      report_death: {
+        Args: { _damage: Json; _killer: string; _match: string }
+        Returns: undefined
+      }
       room_heartbeat: {
         Args: { _code: string; _players: number }
         Returns: undefined
@@ -137,12 +204,16 @@ export type Database = {
           _loadout: Json
         }
         Returns: {
+          assists: number
           coins: number
           created_at: string
+          damage_dealt: number
+          deaths: number
           display_name: string
           equipped: string
           gadget: string
           id: string
+          kills: number
           last_reward_at: string | null
           loadout: Json
           owned: string[]
