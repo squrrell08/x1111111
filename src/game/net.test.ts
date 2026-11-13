@@ -45,3 +45,9 @@ describe("online map rotation", () => {
     leader.close(); follower.close(); late.close();
   });
 });
+import { LOBBIES, lobbyLabel } from "./net";
+describe("server browser", () => {
+  it("offers exactly lobbies #1-4", () => {
+    expect(LOBBIES.map(lobbyLabel)).toEqual(["Lobby #1", "Lobby #2", "Lobby #3", "Lobby #4"]);
+  });
+});
