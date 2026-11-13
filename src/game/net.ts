@@ -116,7 +116,6 @@ export class NetSession {
     const prevId = this.match.id;
     if (prevId !== w.id) { this.votes = {}; this.myVote = null; }
     this.match = { ...w, endsAt: now + w.remaining, nextAt: now + w.nextIn };
-    if (w.id !== this.match.id || w.status === "live") { if (w.status !== "ended") { this.votes = {}; this.myVote = null; } }
     if (isNew && w.status === "live") {
       resetRound(g, w.mapId); this.appliedRoundId = w.id;
     }

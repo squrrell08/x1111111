@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { SKINS, skinById, matchReward, normalizeWallet, buySkin, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
@@ -499,12 +499,14 @@ export default function GameView() {
           <Board g={g} inline />
           {ns ? (
             <>
+              <MapVote current={g.mapId} counts={Object.values(ns.votes)} mine={ns.myVote} leading={ns.votedMap()} onVote={(m) => { ns.vote(m); force((n) => n + 1); }} />
               <p className="text-sm text-muted-foreground">Next match in {Math.max(0, Math.ceil((ns.match.nextAt - Date.now()) / 1000))}s</p>
               <button className="btn-ghost" onClick={leaveOnline}>Leave room</button>
             </>
           ) : (
             <>
-              <Button onClick={() => { practiceMap.current = nextMap(g.mapId); startMatch(); }}>Next round · {MAP_NAMES[nextMap(g.mapId)]}</Button>
+              <MapVote current={g.mapId} counts={[]} mine={practiceMap.current} leading={practiceMap.current} onVote={(m) => { practiceMap.current = m; force((n) => n + 1); }} />
+              <Button onClick={startMatch}>Next round · {MAP_NAMES[practiceMap.current]}</Button>
               <Button variant="ghost" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</Button>
             </>
           )}
@@ -534,7 +536,7 @@ export default function GameView() {
             {tab === "play" && (
               <div className="max-w-xl space-y-5">
                 <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
-                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 8 minutes. Find a public match, start a private lobby and share its code, or practice against bots.</p>
+                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes. Find a public match, start a private lobby and share its code, or practice against bots.</p>
                 <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
@@ -718,5 +720,23 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
       <button type="button" role="switch" aria-checked={value} onClick={() => onChange(!value)}
         className={`w-16 border px-2 py-1 font-display uppercase ${value ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground"}`}>{value ? "On" : "Off"}</button>
     </label>
+  );
+}
+
+function MapVote({ current, counts, mine, leading, onVote }: { current: MapId; counts: MapId[]; mine: MapId | null; leading: MapId; onVote: (m: MapId) => void }) {
+  return (
+    <div aria-label="Vote for next map" className="w-full space-y-2">
+      <div className="text-xs uppercase tracking-widest text-muted-foreground">Vote next map</div>
+      <div className="grid grid-cols-3 gap-2">
+        {MAP_ROTATION.map((m) => {
+          const n = counts.filter((c) => c === m).length;
+          return <button key={m} onClick={() => onVote(m)} aria-pressed={mine === m}
+            className={`border px-3 py-2 text-left font-display uppercase ${mine === m ? "border-primary bg-primary/15" : "border-border hover:bg-secondary"}`}>
+            <span className="block text-sm">{MAP_NAMES[m]}</span>
+            <span className="block text-xs text-muted-foreground">{m === current ? "Just played" : ""}{counts.length > 0 ? `${m === current ? " · " : ""}${n} vote${n === 1 ? "" : "s"}` : ""}{leading === m ? " · next" : ""}</span>
+          </button>;
+        })}
+      </div>
+    </div>
   );
 }
