@@ -336,7 +336,7 @@ export default function GameView() {
 
   useEffect(() => {
     const saved = localStorage.getItem("gamma-settings");
-    if (saved) try { const v = JSON.parse(saved); setSettings({ ...DEFAULTS, ...v, gadget: normalizeGadget(v.gadget), binds: { ...DEFAULT_BINDS, ...v.binds } }); } catch { /* ignore */ }
+    if (saved) try { const v = JSON.parse(saved); setSettings((st) => ({ ...DEFAULTS, ...v, gadget: st.gadget, binds: { ...DEFAULT_BINDS, ...v.binds } })); } catch { /* ignore */ }
     setSettingsLoaded(true);
   }, []);
   useEffect(() => { if (!settingsLoaded) return; localStorage.setItem("gamma-settings", JSON.stringify(settings)); binds = settings.binds; }, [settings, settingsLoaded]);
@@ -594,11 +594,16 @@ export default function GameView() {
               <div className="max-w-2xl space-y-3">
                 <h2 className="flex items-center justify-between font-display text-3xl uppercase"><span>Store</span><span className="text-xl text-primary" aria-label="GammaCoin balance">{wallet.coins} GC</span></h2>
                 <p className="text-xs text-muted-foreground">Earn {COINS_PER_KILL} GC per kill and {WIN_BONUS} GC for winning a match.</p>
+                {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests can't earn GammaCoins or buy skins. <button className="underline" onClick={() => setTab("account")}>Create an account</button> to start earning.</p>}
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SKINS.map((sk) => {
                     const owned = wallet.owned.includes(sk.id), equipped = wallet.equipped === sk.id, afford = wallet.coins >= sk.price;
-                    return <Button key={sk.id} variant="ghost" disabled={!owned && !afford} aria-label={`${owned ? "Equip" : "Buy"} ${sk.name}`}
-                      onClick={() => setWallet(owned ? equipSkin(wallet, sk.id) : buySkin(wallet, sk.id))}
+                    return <Button key={sk.id} variant="ghost" disabled={!profile || (!owned && !afford)} aria-label={`${owned ? "Equip" : "Buy"} ${sk.name}`}
+                      onClick={async () => {
+                        if (owned) { setWallet(equipSkin(wallet, sk.id)); void savePlayer({ equipped: sk.id }); return; }
+                        const { data } = await supabase.rpc("buy_skin", { _skin: sk.id });
+                        if (data) { const pr = profileFromRow(data); setProfile(pr); setWalletState(pr.wallet); }
+                      }}
                       className={`h-auto min-h-20 justify-start gap-3 rounded-none border px-4 py-3 text-left whitespace-normal ${equipped ? "border-primary bg-primary/10" : "border-border"}`}>
                       <span className="h-12 w-8 shrink-0 rounded-full border border-border" style={{ background: sk.body, boxShadow: `inset 0 -6px 0 ${sk.visor}` }} />
                       <span className="flex flex-col"><span className="font-display text-lg uppercase">{sk.name}</span>
@@ -606,6 +611,28 @@ export default function GameView() {
                     </Button>;
                   })}
                 </div>
+              </div>
+            )}
+            {tab === "account" && (
+              <div className="max-w-md space-y-4">
+                <h2 className="font-display text-3xl uppercase">Account</h2>
+                {profile ? (
+                  <div className="space-y-3 border border-border p-4">
+                    <p>Signed in as <b className="text-primary">{profile.username}</b></p>
+                    <p className="text-sm text-muted-foreground">{wallet.coins} GC · {wallet.owned.length} skins owned</p>
+                    <button className="btn-ghost" onClick={signOut}>Sign out</button>
+                  </div>
+                ) : (
+                  <form className="space-y-3 border border-border p-4" onSubmit={(e) => { e.preventDefault(); void submitAuth(); }}>
+                    <p className="text-sm text-muted-foreground">No email needed. Accounts earn GammaCoins, buy skins, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
+                    <div className="flex gap-2">{(["signin", "signup"] as const).map((m) => <button type="button" key={m} onClick={() => { setAuthMode(m); setAuthMsg(""); }}
+                      className={`px-3 py-1 font-display uppercase ${authMode === m ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{m === "signin" ? "Sign in" : "Create account"}</button>)}</div>
+                    <label className="block text-sm">Name<input className="mt-1 block w-full border border-input bg-card px-3 py-2" maxLength={16} autoComplete="username" value={authUser} onChange={(e) => setAuthUser(e.target.value)} /></label>
+                    <label className="block text-sm">Password<input type="password" className="mt-1 block w-full border border-input bg-card px-3 py-2" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPass} onChange={(e) => setAuthPass(e.target.value)} /></label>
+                    <button type="submit" className="btn-primary">{authMode === "signin" ? "Sign in" : "Create account"}</button>
+                    {authMsg && <p className="text-sm text-primary">{authMsg}</p>}
+                  </form>
+                )}
               </div>
             )}
             {tab === "settings" && (
