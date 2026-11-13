@@ -14,6 +14,45 @@ export type Database = {
   }
   public: {
     Tables: {
+      profiles: {
+        Row: {
+          coins: number
+          created_at: string
+          display_name: string
+          equipped: string
+          gadget: string
+          id: string
+          last_reward_at: string | null
+          loadout: Json
+          owned: string[]
+          username: string
+        }
+        Insert: {
+          coins?: number
+          created_at?: string
+          display_name: string
+          equipped?: string
+          gadget?: string
+          id: string
+          last_reward_at?: string | null
+          loadout?: Json
+          owned?: string[]
+          username: string
+        }
+        Update: {
+          coins?: number
+          created_at?: string
+          display_name?: string
+          equipped?: string
+          gadget?: string
+          id?: string
+          last_reward_at?: string | null
+          loadout?: Json
+          owned?: string[]
+          username?: string
+        }
+        Relationships: []
+      }
       rooms: {
         Row: {
           code: string
@@ -43,11 +82,80 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      award_match: {
+        Args: { _kills: number; _won: boolean }
+        Returns: {
+          coins: number
+          created_at: string
+          display_name: string
+          equipped: string
+          gadget: string
+          id: string
+          last_reward_at: string | null
+          loadout: Json
+          owned: string[]
+          username: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      buy_skin: {
+        Args: { _skin: string }
+        Returns: {
+          coins: number
+          created_at: string
+          display_name: string
+          equipped: string
+          gadget: string
+          id: string
+          last_reward_at: string | null
+          loadout: Json
+          owned: string[]
+          username: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       matchmake: { Args: never; Returns: string }
       room_heartbeat: {
         Args: { _code: string; _players: number }
         Returns: undefined
       }
+      save_player: {
+        Args: {
+          _display_name: string
+          _equipped: string
+          _gadget: string
+          _loadout: Json
+        }
+        Returns: {
+          coins: number
+          created_at: string
+          display_name: string
+          equipped: string
+          gadget: string
+          id: string
+          last_reward_at: string | null
+          loadout: Json
+          owned: string[]
+          username: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      skin_price: { Args: { _id: string }; Returns: number }
     }
     Enums: {
       [_ in never]: never
