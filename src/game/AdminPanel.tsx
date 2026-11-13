@@ -15,7 +15,7 @@ export function AdminPanel() {
     if (error) setMsg("Couldn't load players."); else setRows(data as Row[]);
   };
   useEffect(() => { void load(); }, []);
-  const act = async (p: Promise<{ error: unknown }>, ok: string) => { const { error } = await p; setMsg(error ? "That didn't work." : ok); await load(); };
+  const act = async (p: PromiseLike<{ error: unknown }>, ok: string) => { const { error } = await p; setMsg(error ? "That didn't work." : ok); await load(); };
   const list = (rows ?? []).filter((r) => r.username.includes(q.toLowerCase()) || r.display_name.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="max-w-4xl space-y-4">
