@@ -526,7 +526,7 @@ export default function GameView() {
         <div className="absolute inset-0 flex bg-background/85 backdrop-blur-sm">
           <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
             <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
-            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.2 · online FFA</p>
+            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
             {(["play", "loadout", "store", "settings", "account"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
