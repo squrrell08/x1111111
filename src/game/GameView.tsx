@@ -320,7 +320,7 @@ export default function GameView() {
     net.current = new NetSession(clean, true, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`${lobbyLabel(clean)} is full (${MAX_PLAYERS} players)`); leaveOnline();
     }, profile?.id ?? null);
-    setRoomInUrl(clean); setNetMsg(""); lock();
+    setNetMsg(""); lock();
   };
   useEffect(() => {
     if (screen !== "menu" || tab !== "play") return;
