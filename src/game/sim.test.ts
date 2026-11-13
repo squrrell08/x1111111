@@ -68,8 +68,9 @@ describe("match rules", () => {
     g.time = 0; step(g, idle, 0.016);
     expect(g.fighters[0]!.kills).toBe(20);
   });
-  it("ends at 8 minutes with tied leaders sharing a draw", () => {
-    const g = createGame(); g.time = 8 * 60 - 0.01;
+  it("ends at 5 minutes with tied leaders sharing a draw", () => {
+    expect(TUNING.MATCH_TIME).toBe(300);
+    const g = createGame(); g.time = 5 * 60 - 0.01;
     g.fighters.forEach((f) => (f.kills = 0)); g.fighters[0]!.kills = 5; g.fighters[2]!.kills = 5;
     g.fighters.slice(1).forEach((f) => { f.alive = false; f.respawnAt = 9999; });
     step(g, idle, 0.05);
@@ -472,4 +473,11 @@ describe("online damage reporting", () => {
     const g = cg2("bots");
     expect(g.outbox).toEqual([]);
   });
+});
+
+import { tallyMapVotes } from "./sim";
+describe("map voting", () => {
+  it("most votes picks the next map", () => { expect(tallyMapVotes({ a: "foundry", b: "foundry", c: "classic" }, "gallery")).toBe("foundry"); });
+  it("no votes falls back to rotation", () => { expect(tallyMapVotes({}, "gallery")).toBe("classic"); });
+  it("ties go to the map that comes first in rotation", () => { expect(tallyMapVotes({ a: "gallery", b: "foundry" }, "classic")).toBe("foundry"); });
 });
