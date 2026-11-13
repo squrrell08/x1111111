@@ -3,6 +3,7 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { SKINS, skinById, matchReward, normalizeWallet, buySkin, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
 import { Button } from "@/components/ui/button";
@@ -181,11 +182,11 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         <group key={f.id} ref={(el) => { bots.current[i] = el; }}>
           <mesh position={[0, 0.85, 0]} castShadow={settings.shadows}>
             <capsuleGeometry args={[0.38, 1, 4, 10]} />
-            <meshStandardMaterial color="#e2572b" roughness={0.5} />
+            <meshStandardMaterial color={skinById(f.skin).body} roughness={0.5} />
           </mesh>
           <mesh position={[0, 1.55, -0.3]}>
             <boxGeometry args={[0.5, 0.14, 0.12]} />
-            <meshStandardMaterial color="#1b1d20" emissive="#ffd23f" emissiveIntensity={0.6} />
+            <meshStandardMaterial color="#1b1d20" emissive={skinById(f.skin).visor} emissiveIntensity={0.6} />
           </mesh>
           <group position={[0.3, 1.1, -0.3]} scale={0.65}><Suspense fallback={null}><WeaponModel weapon={f.weapon} textures={settings.textures} /></Suspense></group>
         </group>
@@ -231,6 +232,11 @@ export default function GameView() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
   const [showBoard, setShowBoard] = useState(false);
+  const [wallet, setWalletState] = useState<Wallet>(DEFAULT_WALLET);
+  const [open, setOpen] = useState<string | null>(null);
+  const [lastReward, setLastReward] = useState(0);
+  const rewarded = useRef("");
+  const setWallet = (w: Wallet) => { setWalletState(w); localStorage.setItem("gamma-wallet", JSON.stringify(w)); };
   const [name, setName] = useState("Player");
   const [joinCode, setJoinCode] = useState("");
   const [netMsg, setNetMsg] = useState("");
@@ -254,6 +260,7 @@ export default function GameView() {
   }, []);
 
   useEffect(() => {
+    try { setWalletState(normalizeWallet(JSON.parse(localStorage.getItem("gamma-wallet") ?? "null"))); } catch { /* default wallet */ }
     const savedLoadout = localStorage.getItem("gamma-loadout");
     if (savedLoadout) try { setLoadout(normalizeLoadout(JSON.parse(savedLoadout))); } catch { /* use default loadout */ }
     const n = localStorage.getItem("gamma-name");
@@ -277,6 +284,7 @@ export default function GameView() {
     const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
     if (!clean) { setNetMsg("Enter an invite code"); return; }
     const g = createGame("online", name.trim().slice(0, 16) || "Player", loadout, settings.gadget);
+    g.fighters[0]!.skin = wallet.equipped;
     game.current = g;
     net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
@@ -344,7 +352,7 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout, settings.gadget, practiceMap.current); lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", loadout, settings.gadget, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     const next = normalizeLoadout({ ...loadout, [slot]: id });
     setLoadout(next); localStorage.setItem("gamma-loadout", JSON.stringify(next));
@@ -355,6 +363,16 @@ export default function GameView() {
     if (g.over && document.pointerLockElement) document.exitPointerLock();
     if (g.mode === "bots" && g.over && completedPractice.current !== g) {
       completedPractice.current = g; practiceMap.current = nextMap(g.mapId);
+    }
+    if (g.over) {
+      const token = g.mode === "online" ? `net-${net.current?.match.id}` : `bots-${g.time}-${g.mapId}`;
+      if (rewarded.current !== token) {
+        rewarded.current = token;
+        const me = g.fighters[0]!;
+        const reward = matchReward(me.kills, g.over.winners.length === 1 && g.over.winners[0] === me.name);
+        setLastReward(reward);
+        setWalletState((w) => { const n = { ...w, coins: w.coins + reward }; localStorage.setItem("gamma-wallet", JSON.stringify(n)); return n; });
+      }
     }
   }, [g, g.over]);
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
@@ -434,6 +452,7 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
+          <p className="font-display text-2xl uppercase text-primary">+{lastReward} GammaCoins</p>
           <Board g={g} inline />
           {ns ? (
             <>
@@ -505,13 +524,13 @@ export default function GameView() {
                   <section key={slot} className="space-y-2 border-t border-border pt-4" aria-label={slot}>
                     <h3 className="flex items-center justify-between font-display text-lg uppercase"><span>{slot}</span><span className="text-sm text-muted-foreground">{String(index + 1).padStart(2, "0")}</span></h3>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {SLOT_WEAPONS[slot].map((id) => {
+                      {SLOT_WEAPONS[slot].filter((id) => open === slot || loadout[slot] === id).map((id) => {
                         const wp = WEAPONS[id];
                         if (!wp) return null;
                         const selected = loadout[slot] === id;
-                        return <Button variant="ghost" key={id} onClick={() => selectWeapon(slot, id)} aria-pressed={selected}
+                        return <Button variant="ghost" key={id} onClick={() => { if (SLOT_WEAPONS[slot].length < 2) return; if (open !== slot) { setOpen(slot); return; } selectWeapon(slot, id); setOpen(null); }} aria-pressed={selected}
                           className={`flex h-auto min-h-24 w-full flex-col items-start gap-2 whitespace-normal rounded-none border px-4 py-3 text-left ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
-                          <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped</span>}</span>
+                          <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped{open !== slot && SLOT_WEAPONS[slot].length > 1 ? " · Change ▾" : ""}</span>}</span>
                           <span className="text-xs text-muted-foreground">{wp.cls} · {wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag`}</span>
                           {!wp.melee && <span className="text-xs text-muted-foreground">{wp.rocket ? `${wp.rocket.radius} m blast · ${wp.rocket.speed} m/s` : `${wp.auto ? "Automatic" : "Single fire"} · ${wp.rpm} rpm`} · {wp.reload}s reload</span>}
                         </Button>;
@@ -522,17 +541,34 @@ export default function GameView() {
                 <section className="space-y-3 border-t border-border pt-4" aria-label="Gadget">
                   <h3 className="font-display text-xl uppercase">Gadget</h3>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {(["grapple", "stim", "none"] as const).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
-                      onClick={() => setSettings({ ...settings, gadget })}
+                    {(["grapple", "stim", "none"] as const).filter((gd) => open === "gadget" || settings.gadget === gd).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
+                      onClick={() => { if (open !== "gadget") { setOpen("gadget"); return; } setSettings({ ...settings, gadget }); setOpen(null); }}
                       className={`h-auto min-h-24 items-start flex-col gap-2 rounded-none border px-4 py-3 text-left whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
-                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped</span>}</span>
+                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped{open !== "gadget" ? " · Change ▾" : ""}</span>}</span>
                       <span className="text-xs text-muted-foreground">{gadget === "grapple" ? "32 m range · 1.2s cooldown" : gadget === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed for ${TUNING.STIM_DURATION}s · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot"}</span>
                     </Button>)}
                   </div>
                 </section>
               </div>
             )}
-            {tab === "store" && <div className="grid h-full place-items-center text-muted-foreground font-display text-2xl uppercase">Store — coming later</div>}
+            {tab === "store" && (
+              <div className="max-w-2xl space-y-3">
+                <h2 className="flex items-center justify-between font-display text-3xl uppercase"><span>Store</span><span className="text-xl text-primary" aria-label="GammaCoin balance">{wallet.coins} GC</span></h2>
+                <p className="text-xs text-muted-foreground">Earn {COINS_PER_KILL} GC per kill and {WIN_BONUS} GC for winning a match.</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {SKINS.map((sk) => {
+                    const owned = wallet.owned.includes(sk.id), equipped = wallet.equipped === sk.id, afford = wallet.coins >= sk.price;
+                    return <Button key={sk.id} variant="ghost" disabled={!owned && !afford} aria-label={`${owned ? "Equip" : "Buy"} ${sk.name}`}
+                      onClick={() => setWallet(owned ? equipSkin(wallet, sk.id) : buySkin(wallet, sk.id))}
+                      className={`h-auto min-h-20 justify-start gap-3 rounded-none border px-4 py-3 text-left whitespace-normal ${equipped ? "border-primary bg-primary/10" : "border-border"}`}>
+                      <span className="h-12 w-8 shrink-0 rounded-full border border-border" style={{ background: sk.body, boxShadow: `inset 0 -6px 0 ${sk.visor}` }} />
+                      <span className="flex flex-col"><span className="font-display text-lg uppercase">{sk.name}</span>
+                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : owned ? "Owned · click to equip" : `${sk.price} GC`}</span></span>
+                    </Button>;
+                  })}
+                </div>
+              </div>
+            )}
             {tab === "settings" && (
               <div className="max-w-lg space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>

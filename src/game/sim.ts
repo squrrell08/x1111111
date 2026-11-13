@@ -210,7 +210,7 @@ export type Fighter = {
   stimHeld: boolean; stimUntil: number; stimReadyAt: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
-  loadout: Loadout; gadget: Gadget;
+  loadout: Loadout; gadget: Gadget; skin?: string;
   // bot brain
   goal?: Vec3; thinkAt?: number;
   // online: remote players are drawn from network state, never simulated
@@ -299,7 +299,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -309,6 +309,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.name = s.n; f.target = { x: s.x, y: s.y, z: s.z }; f.yaw = s.yaw; f.pitch = s.pitch;
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
   f.sliding = s.sliding === true;
+  if (typeof s.s === "string") f.skin = s.s.slice(0, 16);
 }
 
 export function removeRemote(g: Game, netId: string) {
