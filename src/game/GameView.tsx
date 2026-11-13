@@ -7,7 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { SKINS, skinById, matchReward, normalizeWallet, buySkin, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
-import { NetSession, findPublicRoom, newRoomCode, MAX_PLAYERS } from "./net";
+import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
+import { AdminPanel } from "./AdminPanel";
 import { Button } from "@/components/ui/button";
 
 import { ACTIONS, DEFAULT_BINDS, swapBinding, actionHeld, keyLabel, type Action, type Binds } from "./bindings";
@@ -229,7 +230,9 @@ export default function GameView() {
   const game = useRef<Game>(createGame());
   const [, force] = useState(0);
   const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
-  const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings" | "account">("play");
+  const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings" | "account" | "admin">("play");
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [lobbies, setLobbies] = useState<LobbyInfo[] | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
@@ -250,7 +253,8 @@ export default function GameView() {
   };
   const loadProfile = async () => {
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { applyProfile(null); return; }
+    if (!user) { applyProfile(null); setIsAdmin(false); return; }
+    void supabase.rpc("is_admin").then(({ data: a }) => setIsAdmin(a === true));
     const { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
     applyProfile(data ? profileFromRow(data) : null);
   };
@@ -270,11 +274,9 @@ export default function GameView() {
     if (res.error) { setAuthMsg(authMode === "signup" && /registered|exists/i.test(res.error.message) ? "That name is taken" : authMode === "signin" ? "Wrong name or password" : res.error.message); return; }
     setAuthPass(""); setAuthMsg(""); await loadProfile();
   };
-  const signOut = async () => { await supabase.auth.signOut(); applyProfile(null); };
+  const signOut = async () => { await supabase.auth.signOut(); applyProfile(null); setIsAdmin(false); setTab((t) => (t === "admin" ? "account" : t)); };
   const setWallet = (w: Wallet) => { setWalletState(w); };
-  const [joinCode, setJoinCode] = useState("");
   const [netMsg, setNetMsg] = useState("");
-  const [copied, setCopied] = useState(false);
   const net = useRef<NetSession | null>(null);
   const practiceMap = useRef<MapId>("gallery");
   const completedPractice = useRef<Game | null>(null);
@@ -297,8 +299,6 @@ export default function GameView() {
     guestCallsign.current = guestName(); setName(guestCallsign.current);
     void loadProfile();
     const { data: sub } = supabase.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") applyProfile(null); });
-    const room = new URL(window.location.href).searchParams.get("room");
-    if (room) setJoinCode(room.toUpperCase().slice(0, 8));
     return () => { net.current?.close(); sub.subscription.unsubscribe(); };
   }, []);
 
@@ -311,28 +311,23 @@ export default function GameView() {
     net.current?.close(); net.current = null; setRoomInUrl(null);
     game.current = createGame(); setScreen("menu");
   };
-  const startOnline = (code: string, isPublic: boolean) => {
+  const startOnline = (code: string) => {
     net.current?.close();
-    const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-    if (!clean) { setNetMsg("Enter an invite code"); return; }
+    const clean = code;
     const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
     g.fighters[0]!.skin = profile ? wallet.equipped : "default";
     game.current = g;
-    net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
-      setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
+    net.current = new NetSession(clean, true, g.fighters[0]!.name, () => game.current, () => {
+      setNetMsg(`${lobbyLabel(clean)} is full (${MAX_PLAYERS} players)`); leaveOnline();
     }, profile?.id ?? null);
     setRoomInUrl(clean); setNetMsg(""); lock();
   };
-  const findMatch = async () => {
-    setNetMsg("Searching for a match…");
-    try { startOnline(await findPublicRoom(), true); }
-    catch { setNetMsg("Couldn't reach matchmaking. Try again."); }
-  };
-  const copyInvite = async () => {
-    if (!net.current) return;
-    const u = new URL(window.location.origin + window.location.pathname); u.searchParams.set("room", net.current.code);
-    try { await navigator.clipboard.writeText(u.toString()); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
-  };
+  useEffect(() => {
+    if (screen !== "menu" || tab !== "play") return;
+    const load = () => listLobbies().then(setLobbies).catch(() => setNetMsg("Couldn't load the server list."));
+    void load(); const t = setInterval(load, 4000);
+    return () => clearInterval(t);
+  }, [screen, tab]);
 
   useEffect(() => {
     const saved = localStorage.getItem("gamma-settings");
@@ -464,7 +459,7 @@ export default function GameView() {
             <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
           </div>
           <div aria-label="Current map" className="absolute left-1/2 top-16 -translate-x-1/2 bg-card/80 px-3 py-1 text-xs font-display uppercase">{MAP_NAMES[g.mapId]}</div>
-          {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">Room {ns.code} · {ns.roster.length}/{MAX_PLAYERS} {ns.isPublic ? "· public" : "· private"}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start. Esc → copy invite link</div> : null}</div>}
+          {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">{lobbyLabel(ns.code)} · {ns.roster.length}/{MAX_PLAYERS}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start</div> : null}</div>}
           <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
             {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
           </div>
@@ -517,7 +512,6 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-4xl uppercase">Paused</h2>
           <button className="btn-primary" onClick={lock}>Resume</button>
-          {ns && <button className="btn-ghost" onClick={copyInvite}>{copied ? "Link copied" : `Copy invite link · ${ns.code}`}</button>}
           <button className="btn-ghost" onClick={() => (ns ? leaveOnline() : setScreen("menu"))}>{ns ? "Leave room" : "Quit to menu"}</button>
         </Overlay>
       )}
@@ -527,7 +521,7 @@ export default function GameView() {
           <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
             <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
             <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
-            {(["play", "loadout", "store", "settings", "account"] as const).map((t) => (
+            {(["play", "loadout", "store", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
             ))}
@@ -536,7 +530,7 @@ export default function GameView() {
             {tab === "play" && (
               <div className="max-w-xl space-y-5">
                 <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
-                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes. Find a public match, start a private lobby and share its code, or practice against bots.</p>
+                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes. Join one of the four lobbies or practice against bots.</p>
                 <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
                   <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
@@ -550,15 +544,24 @@ export default function GameView() {
                   {!profile && <span className="mt-1 block text-xs text-muted-foreground">Sign in to change your callsign.</span>}</label>
                 <div className="space-y-3 border border-border p-4">
                   <div className="font-display text-lg uppercase">Online · up to {MAX_PLAYERS} players</div>
-                  <div className="flex flex-wrap gap-2">
-                    <button className="btn-primary text-xl" onClick={findMatch}>Find match</button>
-                    <button className="btn-ghost" onClick={() => startOnline(newRoomCode(), false)}>Create private lobby</button>
-                  </div>
-                  <div className="flex gap-2">
-                    <input className="w-40 border border-input bg-card px-3 py-2 uppercase tracking-widest" placeholder="Invite code" maxLength={8}
-                      value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} />
-                    <button className="btn-ghost" onClick={() => startOnline(joinCode, false)}>Join</button>
-                  </div>
+                  <table className="w-full text-left text-sm" aria-label="Server browser">
+                    <thead className="text-xs uppercase text-muted-foreground"><tr><th className="py-1">Lobby</th><th>Players</th><th>Map</th><th>Status</th><th /></tr></thead>
+                    <tbody>
+                      {(lobbies ?? []).map((l) => {
+                        const full = l.players >= MAX_PLAYERS;
+                        const st = l.status === "live" ? `Live · ${Math.floor(l.remaining / 60)}:${String(l.remaining % 60).padStart(2, "0")} left` : l.status === "ended" ? "Post-game" : l.status === "waiting" ? "Waiting for players" : "Empty";
+                        return (
+                          <tr key={l.code} className="border-t border-border">
+                            <td className="py-2 font-display text-lg uppercase">{lobbyLabel(l.code)}</td>
+                            <td>{l.players}/{MAX_PLAYERS}</td>
+                            <td>{l.players > 0 ? MAP_NAMES[l.mapId] : "—"}</td>
+                            <td className="text-muted-foreground">{st}</td>
+                            <td className="text-right"><button className="btn-primary" disabled={full} onClick={() => startOnline(l.code)}>{full ? "Full" : "Join"}</button></td>
+                          </tr>);
+                      })}
+                      {!lobbies && <tr><td colSpan={5} className="py-2 text-muted-foreground">Loading lobbies…</td></tr>}
+                    </tbody>
+                  </table>
                   {netMsg && <p className="text-sm text-primary">{netMsg}</p>}
                 </div>
                 <button className="btn-ghost" onClick={startMatch}>Practice offline vs bots</button>
@@ -649,6 +652,7 @@ export default function GameView() {
                 )}
               </div>
             )}
+            {tab === "admin" && isAdmin && <AdminPanel />}
             {tab === "settings" && (
               <div className="max-w-lg space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
