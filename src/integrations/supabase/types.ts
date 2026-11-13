@@ -111,23 +111,50 @@ export type Database = {
         Row: {
           code: string
           created_at: string
+          ends_at: string | null
           is_public: boolean
+          map_id: string
           players: number
+          status: string
           updated_at: string
         }
         Insert: {
           code: string
           created_at?: string
+          ends_at?: string | null
           is_public?: boolean
+          map_id?: string
           players?: number
+          status?: string
           updated_at?: string
         }
         Update: {
           code?: string
           created_at?: string
+          ends_at?: string | null
           is_public?: boolean
+          map_id?: string
           players?: number
+          status?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
         }
         Relationships: []
       }
@@ -136,6 +163,25 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_players: {
+        Args: never
+        Returns: {
+          assists: number
+          coins: number
+          created_at: string
+          damage_dealt: number
+          deaths: number
+          display_name: string
+          id: string
+          kills: number
+          username: string
+        }[]
+      }
+      admin_reset_stats: { Args: { _id: string }; Returns: undefined }
+      admin_set_coins: {
+        Args: { _coins: number; _id: string }
+        Returns: undefined
+      }
       award_match: {
         Args: { _kills: number; _won: boolean }
         Returns: {
@@ -187,6 +233,34 @@ export type Database = {
         }
       }
       claim_win: { Args: { _match: string }; Returns: boolean }
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      is_admin: { Args: never; Returns: boolean }
+      list_lobbies: {
+        Args: never
+        Returns: {
+          code: string
+          map_id: string
+          players: number
+          remaining: number
+          status: string
+        }[]
+      }
+      lobby_heartbeat: {
+        Args: {
+          _code: string
+          _map: string
+          _players: number
+          _remaining: number
+          _status: string
+        }
+        Returns: undefined
+      }
       matchmake: { Args: never; Returns: string }
       report_death: {
         Args: { _damage: Json; _killer: string; _match: string }
@@ -229,7 +303,7 @@ export type Database = {
       skin_price: { Args: { _id: string }; Returns: number }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -356,6 +430,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "user"],
+    },
   },
 } as const
