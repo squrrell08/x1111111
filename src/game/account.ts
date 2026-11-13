@@ -1,4 +1,4 @@
-// Player accounts: name + password (no email). Guests play with fixed defaults and earn nothing.
+// Player accounts: name + password. Guests play with fixed defaults and earn nothing.
 import { DEFAULT_LOADOUT, normalizeLoadout, type Loadout, type Gadget } from "./sim";
 import { normalizeWallet, type Wallet } from "./economy";
 
@@ -22,12 +22,40 @@ export type Stats = { kills: number; deaths: number; assists: number; damage: nu
 /** K/D shown with two decimals; with no deaths it equals kills. */
 export const kdRatio = (s: Pick<Stats, "kills" | "deaths">) => (s.kills / Math.max(1, s.deaths)).toFixed(2);
 
-export type Profile = { id: string; stats: Stats; username: string; displayName: string; wallet: Wallet; loadout: Loadout; gadget: Gadget };
-type Row = { id: string; kills: number; deaths: number; assists: number; damage_dealt: number; username: string; display_name: string; coins: number; owned: string[]; equipped: string; loadout: unknown; gadget: string };
+export type Profile = {
+  id: string;
+  stats: Stats;
+  username: string;
+  displayName: string;
+  wallet: Wallet;
+  loadout: Loadout;
+  gadget: Gadget;
+};
+type Row = {
+  id: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  damage_dealt: number;
+  username: string;
+  display_name: string;
+  coins: number;
+  owned: string[];
+  equipped: string;
+  loadout: unknown;
+  gadget: string;
+};
 export function profileFromRow(r: Row): Profile {
   const g = r.gadget === "stim" || r.gadget === "none" ? r.gadget : "grapple";
-  return { id: r.id, stats: { kills: r.kills, deaths: r.deaths, assists: r.assists, damage: r.damage_dealt }, username: r.username, displayName: r.display_name, wallet: normalizeWallet({ coins: r.coins, owned: r.owned, equipped: r.equipped }),
-    loadout: normalizeLoadout(r.loadout as Loadout), gadget: g };
+  return {
+    id: r.id,
+    stats: { kills: r.kills, deaths: r.deaths, assists: r.assists, damage: r.damage_dealt },
+    username: r.username,
+    displayName: r.display_name,
+    wallet: normalizeWallet({ coins: r.coins, owned: r.owned, equipped: r.equipped }),
+    loadout: normalizeLoadout(r.loadout as Loadout),
+    gadget: g,
+  };
 }
 /** What a player is actually allowed to use: guests always get the default kit. */
 export function effectiveKit(profile: Profile | null) {
