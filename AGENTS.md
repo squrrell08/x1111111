@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - Game rules live in `src/game/sim.ts` (plain TS, no React/three); `GameView.tsx` only renders and feeds input — keeps physics testable and tweakable via `TUNING`.
+- Fixed weapon recoil sequences and recovery live in the pure `src/game/recoil.ts` module; simulation shot direction and scene camera share the same angular offsets so mouse compensation affects real hits.
 - Online play (`src/game/net.ts`) is client-authoritative over Cloud realtime: shooter decides hits, each client owns its deaths, lowest presence id runs the match clock; matchmaking goes only through `matchmake`/`room_heartbeat` RPCs (rooms table has no client access) — no game server exists on the platform.
 - Stance and melee rules stay in the pure simulation; broadcast stance with player snapshots so remote rendering and hitboxes agree.
 - Loadout eligibility and equipped-slot restrictions live in the pure simulation; input maps slot keys to weapon IDs so online snapshots retain stable weapon IDs.
