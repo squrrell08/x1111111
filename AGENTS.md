@@ -41,3 +41,4 @@ use the editor.
 - Arena rotation and round resets live in the pure simulation; online match announcements carry the map and snapshots carry the round ID so all clients switch together and ignore stale combat.
 - WeaponModel holds shared lightweight procedural weapon geometry and reads CSS material tokens; first-person and remote weapons use the same visual definitions without changing simulation rules.
 - Dev-only window.__game exposes state, map(id), weapon(id), finishRound() and sim(seconds) for reproducible arena and weapon checks; production never installs these hooks.
+- Online play uses four fixed public lobbies (LOBBY1-4); the coordinator reports population/map/status through `lobby_heartbeat`, the menu reads `list_lobbies`. Admin tools go through has_role-checked RPCs only.
