@@ -28,15 +28,17 @@ export function tickHz(players: number) {
   return 3;
 }
 
-export function newRoomCode() {
-  const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from({ length: 5 }, () => a[Math.floor(Math.random() * a.length)]).join("");
-}
+/** The fixed public server list. */
+export const LOBBIES = ["LOBBY1", "LOBBY2", "LOBBY3", "LOBBY4"] as const;
+export type LobbyInfo = { code: string; players: number; mapId: MapId; status: "empty" | "waiting" | "live" | "ended"; remaining: number };
+export const lobbyLabel = (code: string) => `Lobby #${code.replace("LOBBY", "")}`;
 
-export async function findPublicRoom(): Promise<string> {
-  const { data, error } = await supabase.rpc("matchmake");
-  if (error || !data) throw new Error(error?.message ?? "Matchmaking failed");
-  return data as string;
+export async function listLobbies(): Promise<LobbyInfo[]> {
+  const { data, error } = await supabase.rpc("list_lobbies");
+  if (error || !data) throw new Error(error?.message ?? "Couldn't load lobbies");
+  return data.map((r) => ({ code: r.code, players: r.players, remaining: r.remaining,
+    mapId: (MAP_ROTATION as readonly string[]).includes(r.map_id) ? (r.map_id as MapId) : "gallery",
+    status: (["empty", "waiting", "live", "ended"].includes(r.status) ? r.status : "empty") as LobbyInfo["status"] }));
 }
 
 export class NetSession {
@@ -175,9 +177,10 @@ export class NetSession {
         yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined,
       });
     }
-    if (this.isPublic && this.isCoordinator && now - this.lastBeat > 5000) {
+    if (this.isPublic && this.isCoordinator && now - this.lastBeat > 4000) {
       this.lastBeat = now;
-      void supabase.rpc("room_heartbeat", { _code: this.code, _players: this.roster.length });
+      void supabase.rpc("lobby_heartbeat", { _code: this.code, _players: this.roster.length, _map: this.match.mapId, _status: this.match.status,
+        _remaining: Math.round(Math.max(0, this.match.endsAt - now) / 1000) });
     }
   }
 
