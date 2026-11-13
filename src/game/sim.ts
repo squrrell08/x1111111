@@ -216,7 +216,7 @@ export type Fighter = {
   // online: remote players are drawn from network state, never simulated
   netId?: string; remote?: boolean; target?: Vec3;
   /** account id broadcast by signed-in remote players */
-  uid?: string;
+  uid?: string | undefined;
   /** online: damage this life received, keyed by attacker netId (victim-owned, reported on death) */
   dmgTaken?: Record<string, number>;
 };
