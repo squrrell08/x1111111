@@ -27,7 +27,7 @@ describe("consistent gun recoil", () => {
         for (let n = 0; n < w.mag; n++) {
           g.time = n * (60 / w.rpm + 0.001);
           p.triggerHeld = false;
-          stepFighter(g, p, { ...idle, fire: true }, 0);
+          stepFighter(g, p, { ...idle, fire: true }, 1 / 60);
         }
         return g.tracers.map((t) => t.to);
       };
@@ -39,12 +39,12 @@ describe("consistent gun recoil", () => {
   });
   it("lets mouse aim exactly counter the accumulated recoil", () => {
     const { g, p } = setup();
-    stepFighter(g, p, { ...idle, fire: true }, 0);
+    stepFighter(g, p, { ...idle, fire: true }, 1 / 60);
     expect(aimDir(p).y).toBeGreaterThan(0);
     p.pitch = -p.recoil.pitch; p.yaw = -p.recoil.yaw;
     expect(aimDir(p)).toEqual({ x: -0, y: 0, z: -1 });
     g.time = 0.1;
-    stepFighter(g, p, { ...idle, fire: true }, 0);
+    stepFighter(g, p, { ...idle, fire: true }, 1 / 60);
     expect(g.tracers[1]?.to.y).toBeCloseTo(1.6001);
   });
   it("does not advance on dry fire or cooldown, and restores the opening pattern after rest", () => {
