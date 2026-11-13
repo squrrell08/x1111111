@@ -19,6 +19,5 @@ describe("accounts", () => {
     expect(canEarn(p)).toBe(true);
     expect(p.stats).toEqual({ kills: 9, deaths: 4, assists: 2, damage: 1500 });
   });
-});
   it("K/D ratio", () => { expect(kdRatio({ kills: 9, deaths: 4 })).toBe("2.25"); expect(kdRatio({ kills: 5, deaths: 0 })).toBe("5.00"); });
 });
