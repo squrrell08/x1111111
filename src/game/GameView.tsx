@@ -320,7 +320,7 @@ export default function GameView() {
     game.current = g;
     net.current = new NetSession(clean, isPublic, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`Room ${clean} is full (${MAX_PLAYERS} players)`); leaveOnline();
-    });
+    }, profile?.id ?? null);
     setRoomInUrl(clean); setNetMsg(""); lock();
   };
   const findMatch = async () => {

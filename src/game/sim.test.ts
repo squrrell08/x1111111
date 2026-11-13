@@ -457,3 +457,19 @@ describe("map rotation", () => {
     }
   });
 });
+
+
+import { applyRemoteHit as hit2, createGame as cg2 } from "./sim";
+describe("online damage reporting", () => {
+  it("victim's death report carries damage per attacker", () => {
+    const g = cg2("online");
+    g.fighters.push({ ...g.fighters[0]!, id: 7, netId: "atk", remote: true, name: "A" });
+    hit2(g, "atk", 60); hit2(g, "atk", 60);
+    const death = g.outbox.find((e) => e.type === "death");
+    expect(death).toMatchObject({ killer: "atk", dmg: { atk: 100 } });
+  });
+  it("bot matches queue no reports", () => {
+    const g = cg2("bots");
+    expect(g.outbox).toEqual([]);
+  });
+});
