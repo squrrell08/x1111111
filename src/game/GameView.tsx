@@ -185,7 +185,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const wk = (walk.current[i] ??= { x: src.x, z: src.z, phase: 0, speed: 0 });
       const v = Math.hypot(src.x - wk.x, src.z - wk.z) / Math.max(dt, 1e-3); wk.x = src.x; wk.z = src.z;
       wk.speed += (Math.min(1, v / 9) - wk.speed) * (1 - Math.exp(-8 * dt)); wk.phase += dt * (2 + v * 0.9);
-      if (body) animateTitan(body, wk.phase, wk.speed);
+      const rig = body?.children[0] as THREE.Group | undefined; if (rig) animateTitan(rig, wk.phase, wk.speed);
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -481,7 +481,7 @@ export default function GameView() {
     };
   }, []);
 
-  const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
+  const lock = () => { unlockAudio(); wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
   const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile) return;
