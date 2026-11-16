@@ -143,9 +143,9 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
   min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
 });
 
-export type MapId = "classic" | "gallery" | "foundry";
-export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks" };
-export const MAP_ROTATION: readonly MapId[] = ["gallery", "classic", "foundry"];
+export type MapId = "classic" | "gallery" | "foundry" | "exoplanet";
+export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks", exoplanet: "Exoplanet · Large" };
+export const MAP_ROTATION: readonly MapId[] = ["gallery", "classic", "foundry", "exoplanet"];
 /** Next map from post-game votes (netId/voter -> map). Most votes wins; ties and no votes fall back to rotation order. */
 export function tallyMapVotes(votes: Record<string, MapId>, current: MapId): MapId {
   const counts = new Map<MapId, number>();
@@ -233,7 +233,40 @@ export function buildFoundry(): Box[] {
   return m;
 }
 
-function mapBoxes(map: MapId) { return map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
+// Exoplanet: large outdoor colony (~130 x 180 m) laid out after the Titanfall 2 minimap.
+// Hollow two-door buildings with walkable roofs, two silos, cliff-cut outline.
+function room(m: Box[], x1: number, z1: number, x2: number, z2: number, h = 7) {
+  const t = 0.5, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, d = 2;
+  m.push(b(x1, 0, z1, cx - d, h, z1 + t, "wall"), b(cx + d, 0, z1, x2, h, z1 + t, "wall"));
+  m.push(b(x1, 0, z2 - t, cx - d, h, z2, "wall"), b(cx + d, 0, z2 - t, x2, h, z2, "wall"));
+  m.push(b(x1, 0, z1, x1 + t, h, cz - d, "wall"), b(x1, 0, cz + d, x1 + t, h, z2, "wall"));
+  m.push(b(x2 - t, 0, z1, x2, h, cz - d, "wall"), b(x2 - t, 0, cz + d, x2, h, z2, "wall"));
+  m.push(b(x1, h, z1, x2, h + 0.4, z2, "bridge"));
+}
+export function buildExoplanet(): Box[] {
+  const m: Box[] = [b(-70, -1, -86, 62, 0, 94, "floor")];
+  const H = 16;
+  m.push(b(-71, 0, -87, 63, H, -86, "wall"), b(-71, 0, 94, 63, H, 95, "wall"), b(-71, 0, -86, -70, H, 94, "wall"), b(62, 0, -86, 63, H, 94, "wall"));
+  // Cliffs carving the outline.
+  m.push(b(-12, 0, -86, 62, H, -62, "wall"), b(48, 0, -62, 62, H, -46, "wall"), b(-70, 0, 64, -50, H, 94, "wall"),
+    b(-70, 0, -86, -58, H, -70, "wall"), b(-70, 0, -10, -62, H, 4, "wall"), b(52, 0, 74, 62, H, 94, "wall"), b(-12, 0, -62, -2, 6, -56, "wall"));
+  // Buildings.
+  room(m, -28, -50, -8, -36); room(m, -24, -36, -12, -20, 5);
+  m.push(b(0, 0, -48, 8, 6, -32, "booth"));
+  room(m, 32, -44, 48, -26);
+  room(m, -2, -10, 20, 10, 8);
+  room(m, -38, 2, -14, 36, 8); m.push(b(-46, 0, 12, -38, 5, 26, "booth"));
+  for (const [x, z] of [[44, 2], [36, 22]] as const) m.push(b(x - 4, 0, z - 4, x + 4, 11, z + 4, "booth"), b(x - 3, 0, z - 5, x + 3, 11, z + 5, "booth"), b(x - 5, 0, z - 3, x + 5, 11, z + 3, "booth"));
+  room(m, -6, 32, 28, 62, 9); m.push(b(4, 0, 40, 18, 4, 52, "booth"));
+  m.push(b(-26, 0, 46, -18, 5, 54, "booth"), b(4, 0, 70, 18, 6, 82, "booth"), b(36, 0, 56, 50, 5, 66, "booth"));
+  // Rock outcrops and scattered cover.
+  for (const [x, z, w, d, h] of [[-44, -40, 6, 8, 4], [-50, -60, 8, 6, 5], [24, -14, 5, 4, 3], [-4, -24, 6, 3, 2.5], [10, 22, 4, 4, 2], [-50, 44, 6, 6, 3], [48, 40, 5, 6, 3], [30, 84, 6, 4, 3], [-34, 76, 6, 4, 4], [24, -54, 6, 4, 3]] as const)
+    m.push(b(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, "container"));
+  for (const [x, z] of [[-6, 20], [26, 30], [-42, -14], [14, -26], [-20, 60], [42, -6]] as const) m.push(b(x - 2, 0, z - 1, x + 2, 1.4, z + 1, "container"));
+  return m;
+}
+
+function mapBoxes(map: MapId) { return map === "exoplanet" ? buildExoplanet() : map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
 
 export type Input = { fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
@@ -297,7 +330,12 @@ const FOUNDRY_SPAWNS: Vec3[] = [
   { x: 0, y: 0, z: -12 }, { x: 0, y: 0, z: 12 },
   { x: -16, y: 4, z: -22 }, { x: 16, y: 4, z: 22 }, { x: -16, y: 4, z: 22 }, { x: 16, y: 4, z: -22 },
 ];
-function mapSpawns(map: MapId) { return map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
+const EXO_SPAWNS: Vec3[] = [
+  { x: -40, y: 0, z: -56 }, { x: 20, y: 0, z: -40 }, { x: 54, y: 0, z: -30 }, { x: -52, y: 0, z: -24 },
+  { x: 30, y: 0, z: 0 }, { x: -52, y: 0, z: 30 }, { x: 54, y: 0, z: 22 }, { x: -30, y: 0, z: 56 },
+  { x: 40, y: 0, z: 76 }, { x: -6, y: 0, z: 86 }, { x: 9, y: 0, z: 0 }, { x: -26, y: 0, z: 20 },
+];
+function mapSpawns(map: MapId) { return map === "exoplanet" ? EXO_SPAWNS : map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
 
 function newFighter(id: number, name: string): Fighter {
   return {
@@ -707,7 +745,8 @@ function botInput(g: Game, f: Fighter): Input {
     best = e === player ? d * 0.8 : d; target = e;
   }
   if (!f.goal || (f.thinkAt ?? 0) < g.time || dist2(f.pos, f.goal) < 4) {
-    f.goal = { x: (Math.random() - 0.5) * 52, y: 0, z: (Math.random() - 0.5) * 52 };
+    const sp = g.mapId === "exoplanet" ? g.spawns[Math.floor(Math.random() * g.spawns.length)] : null;
+    f.goal = sp ? { x: sp.x + (Math.random() - 0.5) * 10, y: 0, z: sp.z + (Math.random() - 0.5) * 10 } : { x: (Math.random() - 0.5) * 52, y: 0, z: (Math.random() - 0.5) * 52 };
     f.thinkAt = g.time + 4 + Math.random() * 4;
   }
   if (target) {

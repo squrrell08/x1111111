@@ -420,7 +420,7 @@ describe("sprinting", () => {
 
 describe("map rotation", () => {
   it("cycles the two-level arena, classic arena and Foundry on every completed round", () => {
-    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("foundry"); expect(nextMap("foundry")).toBe("gallery");
+    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("foundry"); expect(nextMap("foundry")).toBe("exoplanet"); expect(nextMap("exoplanet")).toBe("gallery");
     for (const mode of ["bots", "online"] as const) {
       const g = createGame(mode, "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
       const p = g.fighters[0]; if (!p) throw new Error("Missing player");
@@ -435,11 +435,11 @@ describe("map rotation", () => {
       expect(p.kills).toBe(0); expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(0);
       expect(p.loadout).toEqual({ primary: 5, secondary: 9, melee: 3 }); expect(p.gadget).toBe("stim");
       resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("foundry"); expect(g.boxes).not.toEqual(gallery);
-      resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
+      resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("exoplanet"); resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
     }
   });
   it("has unobstructed supported spawn points on all three maps", () => {
-    for (const map of ["classic", "gallery", "foundry"] as const) {
+    for (const map of ["classic", "gallery", "foundry", "exoplanet"] as const) {
       const g = createGame("online", "Pilot", undefined, undefined, map);
       for (const p of g.spawns) {
         expect(g.boxes.some((bx) => bx.max.y === p.y && p.x > bx.min.x && p.x < bx.max.x && p.z > bx.min.z && p.z < bx.max.z)).toBe(true);
@@ -518,5 +518,17 @@ describe("new gadgets", () => {
   });
   it("remote pushes are clamped", () => {
     const { g, p } = arena(); applyRemotePush(g, { x: 0, y: 999, z: 0 }); expect(p.vel.y).toBeLessThanOrEqual(40);
+  });
+});
+
+import { buildExoplanet, MAP_ROTATION as MR, createGame as cgx } from "./sim";
+describe("exoplanet map", () => {
+  it("is in rotation, large, and spawns are clear", () => {
+    expect(MR).toContain("exoplanet");
+    const boxes = buildExoplanet(); const floor = boxes[0]!;
+    expect(floor.max.z - floor.min.z).toBeGreaterThanOrEqual(150);
+    const g = cgx("bots", "You", undefined, "grapple", "exoplanet");
+    for (const s of g.spawns) for (const bx of boxes.slice(1))
+      expect(s.x > bx.min.x - 0.5 && s.x < bx.max.x + 0.5 && s.z > bx.min.z - 0.5 && s.z < bx.max.z + 0.5 && bx.min.y < 1.8, JSON.stringify([s, bx])).toBe(false);
   });
 });
