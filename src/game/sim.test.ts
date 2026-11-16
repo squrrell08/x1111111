@@ -5,7 +5,7 @@ const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false,
 describe("two-level Stackyard", () => {
   it("has safe, supported spawns on exactly two floors in both modes", () => {
     for (const mode of ["bots", "online"] as const) {
-      const g = createGame(mode);
+      const g = createGame(mode, "You", undefined, undefined, "gallery");
       expect([...new Set(g.spawns.map((p) => p.y))].sort()).toEqual([0, 6]);
       for (const p of g.spawns) {
         expect(g.boxes.some((bx) => bx.max.y === p.y && p.x > bx.min.x && p.x < bx.max.x && p.z > bx.min.z && p.z < bx.max.z)).toBe(true);
@@ -15,7 +15,7 @@ describe("two-level Stackyard", () => {
   });
   it("lets players walk up both stair lanes to the upper floor without jumping", () => {
     for (const x of [-14, 14]) {
-      const g = createGame("online"), p = g.fighters[0];
+      const g = createGame("online", "You", undefined, undefined, "gallery"), p = g.fighters[0];
       if (!p) throw new Error("Missing player");
       p.pos = { x, y: 0.0001, z: 4 }; p.yaw = Math.PI; p.grounded = true;
       for (let i = 0; i < 120; i++) { g.time += 0.016; stepFighter(g, p, { ...idle, fwd: 1 }, 0.016); }
@@ -23,7 +23,7 @@ describe("two-level Stackyard", () => {
     }
   });
   it("keeps the ground passage underneath the gallery open and supports players above it", () => {
-    const g = createGame("online"), p = g.fighters[0];
+    const g = createGame("online", "You", undefined, undefined, "gallery"), p = g.fighters[0];
     if (!p) throw new Error("Missing player");
     for (const y of [0, 6]) {
       p.pos = { x: -22, y: y + 0.0001, z: 5 }; p.vel = { x: 0, y: 0, z: 0 };
@@ -313,7 +313,7 @@ describe("grapple", () => {
     expect(normalizeGadget("invalid")).toBe("grapple");
   });
   it("latches onto geometry in the crosshair and pulls the player toward it while held", () => {
-    const g = createGame("bots", "Pilot");
+    const g = createGame("bots", "Pilot", undefined, undefined, "gallery");
     const p = g.fighters[0]!;
     g.fighters.length = 1;
     p.pos = { x: 0, y: 0, z: 14 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = Math.PI; p.pitch = 0.3; p.grounded = true;
@@ -326,7 +326,7 @@ describe("grapple", () => {
     expect(p.grapple).toBeNull();
   });
   it("misses beyond 32 m and has a 1.2 s cooldown after release", () => {
-    const g = createGame("bots", "Pilot");
+    const g = createGame("bots", "Pilot", undefined, undefined, "gallery");
     const p = g.fighters[0]!;
     p.pos = { x: 0, y: 0, z: 0 }; p.pitch = 1.5; // straight up into open sky
     stepFighter(g, p, { ...idle, grapple: true }, 0.016);
