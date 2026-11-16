@@ -27,6 +27,8 @@ export const attachmentSlotsFor = (w: Weapon | undefined): readonly AttachmentSl
 export const attachmentFits = (w: Weapon | undefined, a: Attachment) =>
   attachmentSlotsFor(w).includes(a.slot) && (!w?.rocket || a.id === "extmag");
 export const ROCKET_EXTMAG = 3;
+/** Extended Mag on the rail gun: 120 rounds and no recoil. */
+export const RAIL_EXTMAG = 120;
 
 export function normalizeAttachments(value: unknown, level: number, weapons: readonly Weapon[]): Attachments {
   const out: Attachments = {};
@@ -51,7 +53,8 @@ export function applyAttachments(w: Weapon, att: WeaponAttachments | undefined):
     const a = attachmentById(att?.[slot]);
     if (!a || !attachmentFits(w, a)) continue;
     if (w.rocket) { mag = ROCKET_EXTMAG / w.mag; continue; }
+    if (w.pierce && a.id === "extmag") { mag = RAIL_EXTMAG / w.mag; recoil = 0; continue; }
     recoil *= a.recoil ?? 1; spread *= a.spread ?? 1; mag *= a.mag ?? 1; reload *= a.reload ?? 1;
   }
-  return { ...w, spread: w.spread * spread, mag: Math.round(w.mag * mag), reload: +(w.reload * reload).toFixed(2), recoilMul: recoil };
+  return { ...w, spread: w.spread * spread, mag: Math.round(w.mag * mag), reload: +(w.reload * reload).toFixed(2), recoilMul: w.pierce && att?.mag === "extmag" ? 0 : recoil };
 }
