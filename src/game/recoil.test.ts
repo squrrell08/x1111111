@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshRecoil, kickRecoil, recoilKick, RECOIL_PATTERNS, recoverRecoil } from "./recoil";
+import { freshRecoil, kickRecoil, recoilKick, RECOIL_PATTERNS, RECOIL_SCALE, recoverRecoil } from "./recoil";
 import { aimDir, createGame, resetRound, spawn, stepFighter, WEAPONS, type Input } from "./sim";
 
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
@@ -13,11 +13,11 @@ function setup(weapon = 0) {
 describe("consistent gun recoil", () => {
   it("gives every gun a different fixed pattern and keeps the knife recoil-free", () => {
     const guns = WEAPONS.map((w, id) => w.melee ? null : RECOIL_PATTERNS[id]).filter(Boolean);
-    expect(guns).toHaveLength(9);
-    expect(new Set(guns.map((p) => JSON.stringify(p))).size).toBe(9);
+    expect(guns).toHaveLength(10);
+    expect(new Set(guns.map((p) => JSON.stringify(p))).size).toBe(10);
     expect(RECOIL_PATTERNS[3]).toEqual([]);
-    expect(recoilKick(0, 0).pitch).toBeCloseTo(0.7 * Math.PI / 180);
-    expect(recoilKick(5, 0).pitch).toBeCloseTo(4.5 * Math.PI / 180);
+    expect(recoilKick(0, 0).pitch).toBeCloseTo(0.7 * RECOIL_SCALE * Math.PI / 180);
+    expect(recoilKick(5, 0).pitch).toBeCloseTo(4.5 * RECOIL_SCALE * Math.PI / 180);
   });
   it("repeats identical stationary bullet paths across full magazines for every gun", () => {
     for (const [id, w] of WEAPONS.entries()) {

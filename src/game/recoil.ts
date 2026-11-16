@@ -11,7 +11,10 @@ export const RECOIL_PATTERNS: readonly (readonly (readonly [number, number])[])[
   [[0.08, 0.8], [0.2, 1], [-0.15, 1.1], [-0.25, 0.95], [0.3, 1.15]],
   [[-0.2, 2.5], [0.4, 2.8], [-0.35, 2.6], [0.5, 2.9], [-0.25, 2.7], [0.3, 3]],
   [[0.65, 3.8]],
+  [[-0.5, 6.5], [0.6, 7]],
 ];
+/** Global multiplier on every pattern: higher = more punishing. */
+export const RECOIL_SCALE = 1.6;
 export function freshRecoil(): RecoilState { return { shot: 0, lastShot: -Infinity, yaw: 0, pitch: 0 }; }
 export function recoilKick(weapon: number, shot: number) {
   const pattern = RECOIL_PATTERNS[weapon];
@@ -20,7 +23,7 @@ export function recoilKick(weapon: number, shot: number) {
   const index = shot < pattern.length ? shot : Math.max(0, pattern.length - 6) + (shot - pattern.length) % Math.min(6, pattern.length);
   const point = pattern[index];
   if (!point) return { yaw: 0, pitch: 0 };
-  return { yaw: -point[0] * Math.PI / 180, pitch: point[1] * Math.PI / 180 };
+  return { yaw: -point[0] * RECOIL_SCALE * Math.PI / 180, pitch: point[1] * RECOIL_SCALE * Math.PI / 180 };
 }
 export function kickRecoil(state: RecoilState, weapon: number, time: number) {
   const kick = recoilKick(weapon, state.shot);
@@ -28,10 +31,10 @@ export function kickRecoil(state: RecoilState, weapon: number, time: number) {
   state.shot++; state.lastShot = time;
 }
 export function recoverRecoil(state: RecoilState, time: number, dt: number, rpm: number) {
-  const start = state.lastShot + Math.max(0.25, 60 / rpm + 0.12);
+  const start = state.lastShot + Math.max(0.35, 60 / rpm + 0.2);
   if (time <= start) return;
   state.shot = 0;
-  const decay = Math.exp(-12 * Math.min(dt, time - start));
+  const decay = Math.exp(-7 * Math.min(dt, time - start));
   state.yaw *= decay; state.pitch *= decay;
   if (Math.abs(state.yaw) + Math.abs(state.pitch) < 0.00001) { state.yaw = 0; state.pitch = 0; }
 }

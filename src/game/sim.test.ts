@@ -107,7 +107,7 @@ describe("expanded arsenal", () => {
     }
   });
   it("adds multiple primary and secondary choices with the rocket launcher exclusively secondary", () => {
-    expect(SLOT_WEAPONS.primary).toEqual([0, 2, 4, 5, 6]);
+    expect(SLOT_WEAPONS.primary).toEqual([0, 2, 4, 5, 6, 10]);
     expect(SLOT_WEAPONS.secondary).toEqual([1, 7, 8, 9]);
     expect(WEAPONS[9]?.cls).toBe("Rocket launcher");
     expect(normalizeLoadout({ primary: 9, secondary: 9, melee: 3 })).toEqual({ primary: 0, secondary: 9, melee: 3 });
@@ -181,7 +181,7 @@ describe("sniper scope", () => {
   });
   it("only allows marksman and sniper aiming, and clears on release, death and reload", () => {
     const { p } = arena();
-    const sights = ["red-dot", "red-dot", "iron", "focus", "scope", "scope", "red-dot", "iron", "iron", "iron"];
+    const sights = ["red-dot", "red-dot", "iron", "focus", "scope", "scope", "red-dot", "iron", "iron", "iron", "iron"];
     WEAPONS.forEach((_, id) => {
       p.weapon = id; p.alive = true; p.reloadUntil = 0;
       expect(weaponSight(id)).toBe(sights[id]); expect(isAiming(p, true)).toBe(id === 4 || id === 5);
