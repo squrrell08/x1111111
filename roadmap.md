@@ -25,6 +25,6 @@
 - [x] Admin tab for admin accounts; server browser with Lobby #1-4 replaces invite codes.
 - [x] Add distinct, repeatable recoil patterns for all guns; test recovery, compensation and firing in practice.
 - [x] Exoplanet-only rotation; titans (Ion/Legion/Ronin) selectable in Loadout with meter, call-in, boarding, hull and ejection.
-- [ ] Remove levels/XP UI, lobbies 2-4 and GammaCoins; unlock all attachments (one equipped at a time) and all skins.
-- [ ] Map textures; rename titans; titan dash (Space), running animation, visible first-person arms.
-- [ ] Titanfall-style pilot + titan HUD with weapon/gadget icons; Titanfall-style lobby with 3D pilot + titan.
+- [x] Remove levels/XP UI, lobbies 2-4 and GammaCoins; unlock all attachments (one equipped at a time) and all skins.
+- [x] Map textures; rename titans; titan dash (Space), running animation, visible first-person arms.
+- [x] Titanfall-style pilot + titan HUD with weapon/gadget icons; Titanfall-style lobby with 3D pilot + titan.
