@@ -50,6 +50,13 @@
       "when": 1794836890962,
       "tag": "0006_win_xp_and_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794838225511,
+      "tag": "0007_xp_tracking_fix",
+      "breakpoints": true
     }
   ]
 }
