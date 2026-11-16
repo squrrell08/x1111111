@@ -31,7 +31,7 @@ use the editor.
 
 - Game rules live in `src/game/sim.ts` (plain TS, no React/three); `GameView.tsx` only renders and feeds input — keeps physics testable and tweakable via `TUNING`.
 - Fixed weapon recoil sequences and recovery live in the pure `src/game/recoil.ts` module; simulation shot direction and scene camera share the same angular offsets so mouse compensation affects real hits.
-- Online play (`src/game/net.ts`) is client-authoritative over Cloud realtime: shooter decides hits, each client owns its deaths, lowest presence id runs the match clock; matchmaking goes only through `matchmake`/`room_heartbeat` RPCs (rooms table has no client access) — no game server exists on the platform.
+- Online play (`src/game/net.ts`) is client-authoritative over Cloud realtime: shooter decides hits, each client owns its deaths, lowest presence id runs the match clock; lobby status goes only through `lobby_heartbeat`/`list_lobbies` RPCs (rooms table has no client access) — no game server exists on the platform.
 - Stance and melee rules stay in the pure simulation; broadcast stance with player snapshots so remote rendering and hitboxes agree.
 - Loadout eligibility and equipped-slot restrictions live in the pure simulation; input maps slot keys to weapon IDs so online snapshots retain stable weapon IDs.
 - Append weapons without reordering IDs; projectile travel, swept collisions and cover-aware splash stay in the pure simulation and use existing shooter-owned hit events online.
@@ -42,9 +42,9 @@ use the editor.
 - Arena rotation and round resets live in the pure simulation; online match announcements carry the map and snapshots carry the round ID so all clients switch together and ignore stale combat.
 - WeaponModel holds shared lightweight procedural weapon geometry and reads CSS material tokens; first-person and remote weapons use the same visual definitions without changing simulation rules.
 - Dev-only window.__game exposes state, map(id), weapon(id), finishRound() and sim(seconds) for reproducible arena and weapon checks; production never installs these hooks.
-- Online play uses four fixed public lobbies (LOBBY1-4); the coordinator reports population/map/status through `lobby_heartbeat`, the menu reads `list_lobbies`. Admin tools go through has_role-checked RPCs only.
+- Online play uses a fixed public lobby list (client `LOBBIES` is currently LOBBY1 only; the backend accepts LOBBY1-4); the coordinator reports population/map/status through `lobby_heartbeat`, the menu reads `list_lobbies`. Admin tools go through has_role-checked RPCs only.
 - Account XP/levels and level-locked unlocks (skins, rail gun) live in pure `src/game/progression.ts`; the killer claims kill XP via `credit_kill` (live 2+ player lobby, rate-capped), `report_death` credits assist XP and re-checks unlocks in `save_player` so clients can't equip locked items.
-- Weapon attachments live in pure `src/game/attachments.ts` and are applied via `weaponStats()` in the simulation; the backend `save_attachments` re-checks unlock levels, and `claim_win` credits win XP.
+- Weapon attachments live in pure `src/game/attachments.ts` and are applied via `weaponStats()` in the simulation; the backend `save_attachments` validates attachment slots, and `claim_win` credits win XP.
 - Titan rules (meter, call-in, embark, hull damage, ejection) live in the pure simulation; titan state rides player snapshots and hull damage reuses shooter-owned hit events. Chosen chassis is saved with local settings, not the backend.
 - HUDs live in `src/game/Hud.tsx` (pilot + titan, presentation only) with icons in `HudIcons.tsx`; titan/pilot models shared via `Models.tsx` so the lobby backdrop and in-game titans stay identical.
 - Progression is switched off by treating every account as max level (client `profileFromRow` and backend `player_level()`); XP code is kept so leveling can return later.
