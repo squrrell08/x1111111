@@ -7,7 +7,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { applyAttachments, ATTACHMENTS, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
 import { SKINS, skinById, equipSkin, type Wallet } from "./economy";
-import { TitanMesh, TitanArms, TITAN_COLORS, titanScale, animateTitan } from "./Models";
+import { TitanMesh, TitanArms, PilotFigure, PilotHands, titanScale, animateTitan } from "./Models";
+import { createAudioWatcher } from "./gameAudio";
+import { setVolume, unlockAudio } from "./sound";
 import { PilotHud, TitanHud, GADGET_NAMES } from "./Hud";
 import { GadgetIcon, WeaponIcon, TitanGlyph } from "./HudIcons";
 import LobbyScene from "./LobbyScene";
@@ -22,9 +24,9 @@ import { ACTIONS, DEFAULT_BINDS, swapBinding, actionHeld, keyLabel, type Action,
 
 let binds: Binds = { ...DEFAULT_BINDS };
 type Settings = { titan: TitanId; gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
-  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean };
+  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean; volume: number };
 const DEFAULTS: Settings = { titan: "ion", gadget: "grapple", binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
-  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true };
+  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true, volume: 0.6 };
 const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
 
@@ -118,6 +120,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const titans = useRef<(THREE.Group | null)[]>([]);
   const titanArm = useRef<THREE.Group>(null);
   const walk = useRef<{ x: number; z: number; phase: number; speed: number }[]>([]);
+  const audio = useMemo(() => createAudioWatcher(), []);
+  useEffect(() => { setVolume(settings.volume); }, [settings.volume]);
 
   useFrame((_, rawDt) => {
     const g = game.current;
@@ -136,6 +140,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       slide: on("slide"), gadget: on("grapple"), titan: on("titan"), sprint: on("sprint") && !isAiming(p, aimHeld),
     };
     step(g, inp, dt);
+    audio(g);
 
     const cam = camera as THREE.PerspectiveCamera;
     const fov = aimingFov(p, aimHeld, settings.fov);
@@ -174,12 +179,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       m.position.set(src.x, src.y + drop, src.z); m.rotation.y = f.inTitan ? f.yaw : t.yaw;
       const spec = titanById(f.titanId), sc = titanScale(spec.id);
       m.scale.set(sc, 1, sc);
-      for (const ci of [0, 4]) { const part = m.children[ci]; const body = (part instanceof THREE.Mesh ? part : part?.children[0]) as THREE.Mesh | undefined; if (body) (body.material as THREE.MeshStandardMaterial).color.set(TITAN_COLORS[spec.id]); }
+      const body = m.children.find((c) => c.name === spec.id) as THREE.Group | undefined;
+      m.children.forEach((c) => { c.visible = c === body; });
       // running animation from how far the titan moved this frame
       const wk = (walk.current[i] ??= { x: src.x, z: src.z, phase: 0, speed: 0 });
       const v = Math.hypot(src.x - wk.x, src.z - wk.z) / Math.max(dt, 1e-3); wk.x = src.x; wk.z = src.z;
       wk.speed += (Math.min(1, v / 9) - wk.speed) * (1 - Math.exp(-8 * dt)); wk.phase += dt * (2 + v * 0.9);
-      animateTitan(m, wk.phase, wk.speed);
+      if (body) animateTitan(body, wk.phase, wk.speed);
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -237,6 +243,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const arm = titanArm.current.children[0];
       const run = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9), sway = Math.sin(g.time * 7) * 0.06 * run;
       const dash = g.time < p.titanDashUntil ? 0.25 : 0;
+      if (arm) arm.children.forEach((c) => { c.visible = c.name === p.titanId; });
       if (arm) { arm.position.set(0.85 + sway, -0.85 - Math.abs(sway) * 0.8 - (p.titanReloadUntil ? 0.4 : 0) - dash * 0.4, -1.5 + kick * 2 + dash); arm.rotation.z = sway * 0.5; }
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
@@ -256,14 +263,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       <MapMesh boxes={game.current.boxes} textures={settings.textures} shadows={settings.shadows} />
       {game.current.fighters.slice(1).map((f, i) => (
         <group key={f.id} ref={(el) => { bots.current[i] = el; }}>
-          <mesh position={[0, 0.85, 0]} castShadow={settings.shadows}>
-            <capsuleGeometry args={[0.38, 1, 4, 10]} />
-            <meshStandardMaterial color={skinById(f.skin).body} roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 1.55, -0.3]}>
-            <boxGeometry args={[0.5, 0.14, 0.12]} />
-            <meshStandardMaterial color="#1b1d20" emissive={skinById(f.skin).visor} emissiveIntensity={0.6} />
-          </mesh>
+          <PilotFigure body={skinById(f.skin).body} visor={skinById(f.skin).visor} armed={false} shadows={settings.shadows} />
+          <group />
           <group position={[0.3, 1.1, -0.3]} scale={0.65}><Suspense fallback={null}><WeaponModel weapon={f.weapon} textures={settings.textures} /></Suspense></group>
           <mesh position={[0, 0.85, 0]} visible={false}>
             <capsuleGeometry args={[0.4, 1, 4, 10]} />
@@ -301,11 +302,14 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         <boxGeometry args={[0.03, 0.03, 1]} />
         <meshBasicMaterial color="#2b2b2b" />
       </mesh>
-      {game.current.fighters.map((f, i) => <TitanMesh key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; if (el) el.visible = false; }} shadows={settings.shadows} />)}
+      {game.current.fighters.map((f, i) => <group key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; if (el) el.visible = false; }}>
+        {(["ion", "legion", "ronin"] as const).map((v) => <group key={v} name={v}><TitanMesh variant={v} shadows={settings.shadows} /></group>)}
+      </group>)}
       <TitanArms ref={titanArm} />
       <group ref={gun}>
         <group>
           <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} textures={settings.textures} /></Suspense>
+          <PilotHands weapon={game.current.fighters[0]?.weapon ?? 0} />
         </group>
       </group>
     </>
@@ -750,6 +754,7 @@ export default function GameView() {
             {tab === "settings" && (
               <div className="space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
+                <Slider label="Volume" min={0} max={1} step={0.05} value={settings.volume} onChange={(v) => { unlockAudio(); setSettings({ ...settings, volume: v }); }} />
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
                 <Slider label="Crosshair size" min={2} max={20} step={1} value={settings.crossSize} onChange={(v) => setSettings({ ...settings, crossSize: v })} />
