@@ -355,7 +355,7 @@ export function applyRemoteHit(g: Game, attackerNetId: string, dmg: number) {
 }
 
 /** Killing someone restores some of the killer's health. */
-export function healOnKill(f: Fighter) { if (f.alive && f.id !== -1) f.hp = Math.min(100, f.hp + TUNING.KILL_HEAL); }
+export function healOnKill(f: Fighter) { if (f.alive) f.hp = Math.min(100, f.hp + TUNING.KILL_HEAL); }
 
 /** A remote player announced their death. */
 export function applyRemoteDeath(g: Game, victimNetId: string, killerNetId: string | null, weapon: string, myNetId: string) {
