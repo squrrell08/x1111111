@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
-import { SKINS, skinById, matchReward, normalizeWallet, buySkin, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
+import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
+import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
 import { AdminPanel } from "./AdminPanel";
@@ -230,7 +231,7 @@ export default function GameView() {
   const game = useRef<Game>(createGame());
   const [, force] = useState(0);
   const [screen, setScreen] = useState<"menu" | "playing" | "paused">("menu");
-  const [tab, setTab] = useState<"play" | "loadout" | "store" | "settings" | "account" | "admin">("play");
+  const [tab, setTab] = useState<"play" | "loadout" | "skins" | "settings" | "account" | "admin">("play");
   const [isAdmin, setIsAdmin] = useState(false);
   const [lobbies, setLobbies] = useState<LobbyInfo[] | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
@@ -382,7 +383,7 @@ export default function GameView() {
   const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile) return;
-    const next = normalizeLoadout({ ...loadout, [slot]: id });
+    const next = normalizeLoadout({ ...loadout, [slot]: id }, profile.level);
     setLoadout(next); void savePlayer({ loadout: next });
   };
 
@@ -411,6 +412,16 @@ export default function GameView() {
       }
     }
   }, [g, g.over]);
+  // Predict level-ups during online matches: backend credits 50 XP per verified kill.
+  const levelBase = useRef({ key: "", xp: 0, level: 1 });
+  const [levelBanner, setLevelBanner] = useState<{ level: number; until: number } | null>(null);
+  if (profile && g.mode === "online" && !g.over) {
+    const key = `${net.current?.matchKey ?? ""}`;
+    if (levelBase.current.key !== key) levelBase.current = { key, xp: profile.xp, level: profile.level };
+    const predicted = levelFromXp(levelBase.current.xp + p.kills * XP_PER_KILL);
+    if (predicted > levelBase.current.level) { levelBase.current.level = predicted; setTimeout(() => setLevelBanner({ level: predicted, until: Date.now() + 10_000 }), 0); }
+  }
+  useEffect(() => { if (!levelBanner) return; const t = setTimeout(() => setLevelBanner(null), Math.max(0, levelBanner.until - Date.now())); return () => clearTimeout(t); }, [levelBanner]);
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
   const paused = screen !== "playing" || !!g.over;
   if (paused) { /* freeze the sim while in menus */ }
@@ -458,6 +469,11 @@ export default function GameView() {
             <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{timerText}</div>
             <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
           </div>
+          {levelBanner && <div role="status" aria-label="Level up" className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 border border-primary bg-primary px-6 py-2 text-center font-display uppercase text-primary-foreground shadow-lg">
+            <div className="text-xs tracking-widest">Level up</div><div className="text-3xl">Level {levelBanner.level}</div>
+            {SKINS.filter((sk) => sk.level === levelBanner.level).map((sk) => <div key={sk.id} className="text-xs">Unlocked skin: {sk.name}</div>)}
+            {levelBanner.level === MAX_LEVEL && <div className="text-xs">Secret weapon unlocked: {WEAPONS[10]!.name}</div>}
+          </div>}
           <div aria-label="Current map" className="absolute left-1/2 top-16 -translate-x-1/2 bg-card/80 px-3 py-1 text-xs font-display uppercase">{MAP_NAMES[g.mapId]}</div>
           {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">{lobbyLabel(ns.code)} · {ns.roster.length}/{MAX_PLAYERS}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start</div> : null}</div>}
           <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
@@ -521,7 +537,7 @@ export default function GameView() {
           <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
             <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
             <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
-            {(["play", "loadout", "store", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
+            {(["play", "loadout", "skins", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
             ))}
@@ -575,7 +591,7 @@ export default function GameView() {
                   <section key={slot} className="space-y-2 border-t border-border pt-4" aria-label={slot}>
                     <h3 className="flex items-center justify-between font-display text-lg uppercase"><span>{slot}</span><span className="text-sm text-muted-foreground">{String(index + 1).padStart(2, "0")}</span></h3>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {SLOT_WEAPONS[slot].filter((id) => open === slot || loadout[slot] === id).map((id) => {
+                      {SLOT_WEAPONS[slot].filter((id) => weaponUnlocked(id, profile?.level ?? 1)).filter((id) => open === slot || loadout[slot] === id).map((id) => {
                         const wp = WEAPONS[id];
                         if (!wp) return null;
                         const selected = loadout[slot] === id;
@@ -602,24 +618,22 @@ export default function GameView() {
                 </section>
               </div>
             )}
-            {tab === "store" && (
+            {tab === "skins" && (
               <div className="max-w-2xl space-y-3">
-                <h2 className="flex items-center justify-between font-display text-3xl uppercase"><span>Store</span><span className="text-xl text-primary" aria-label="GammaCoin balance">{wallet.coins} GC</span></h2>
-                <p className="text-xs text-muted-foreground">Earn {COINS_PER_KILL} GC per kill and {WIN_BONUS} GC for winning a match.</p>
-                {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests can't earn GammaCoins or buy skins. <button className="underline" onClick={() => setTab("account")}>Create an account</button> to start earning.</p>}
+                <h2 className="font-display text-3xl uppercase">Skins</h2>
+                <p className="text-xs text-muted-foreground">Skins are level rewards. Earn {XP_PER_KILL} XP per online kill.</p>
+                {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests don't level up or unlock skins. <button className="underline" onClick={() => setTab("account")}>Create an account</button> to start leveling.</p>}
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SKINS.map((sk) => {
-                    const owned = wallet.owned.includes(sk.id), equipped = wallet.equipped === sk.id, afford = wallet.coins >= sk.price;
-                    return <Button key={sk.id} variant="ghost" disabled={!profile || (!owned && !afford)} aria-label={`${owned ? "Equip" : "Buy"} ${sk.name}`}
+                    const owned = wallet.owned.includes(sk.id), equipped = wallet.equipped === sk.id;
+                    return <Button key={sk.id} variant="ghost" disabled={!profile || !owned} aria-label={`${owned ? "Equip" : "Locked"} ${sk.name}`}
                       onClick={async () => {
-                        if (owned) { setWallet(equipSkin(wallet, sk.id)); void savePlayer({ equipped: sk.id }); return; }
-                        const { data } = await supabase.rpc("buy_skin", { _skin: sk.id });
-                        if (data) { const pr = profileFromRow(data); setProfile(pr); setWalletState(pr.wallet); }
+                        if (owned) { setWallet(equipSkin(wallet, sk.id)); void savePlayer({ equipped: sk.id }); }
                       }}
                       className={`h-auto min-h-20 justify-start gap-3 rounded-none border px-4 py-3 text-left whitespace-normal ${equipped ? "border-primary bg-primary/10" : "border-border"}`}>
                       <span className="h-12 w-8 shrink-0 rounded-full border border-border" style={{ background: sk.body, boxShadow: `inset 0 -6px 0 ${sk.visor}` }} />
                       <span className="flex flex-col"><span className="font-display text-lg uppercase">{sk.name}</span>
-                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : owned ? "Owned · click to equip" : `${sk.price} GC`}</span></span>
+                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : owned ? "Owned · click to equip" : `Unlocks at level ${sk.level}`}</span></span>
                     </Button>;
                   })}
                 </div>
@@ -631,7 +645,11 @@ export default function GameView() {
                 {profile ? (
                   <div className="space-y-3 border border-border p-4">
                     <p>Signed in as <b className="text-primary">{profile.username}</b></p>
-                    <p className="text-sm text-muted-foreground">{wallet.coins} GC · {wallet.owned.length} skins owned</p>
+                    <p className="text-sm text-muted-foreground">{wallet.coins} GC · {wallet.owned.length} skins unlocked</p>
+                    {(() => { const lp = levelProgress(profile.xp); return <div aria-label="Account level" className="space-y-1">
+                      <div className="flex justify-between font-display uppercase"><span className="text-2xl">Level {lp.level}</span><span className="text-sm text-muted-foreground">{lp.need ? `${lp.into} / ${lp.need} XP` : "Max level"}</span></div>
+                      <div className="h-2 bg-card"><div className="h-full bg-primary" style={{ width: `${lp.need ? (lp.into / lp.need) * 100 : 100}%` }} /></div>
+                    </div>; })()}
                     <dl aria-label="Career stats" className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
                       {[["Kills", profile.stats.kills], ["Deaths", profile.stats.deaths], ["K/D", kdRatio(profile.stats)], ["Assists", profile.stats.assists], ["Damage", profile.stats.damage]].map(([k, v]) => (
                         <div key={k} className="bg-card/60 px-2 py-2"><dt className="text-xs uppercase text-muted-foreground">{k}</dt><dd className="font-display text-2xl">{v}</dd></div>))}
@@ -641,7 +659,7 @@ export default function GameView() {
                   </div>
                 ) : (
                   <form className="space-y-3 border border-border p-4" onSubmit={(e) => { e.preventDefault(); void submitAuth(); }}>
-                    <p className="text-sm text-muted-foreground">No email needed. Accounts earn GammaCoins, buy skins, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
+                    <p className="text-sm text-muted-foreground">No email needed. Accounts earn GammaCoins, level up to unlock skins, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
                     <div className="flex gap-2">{(["signin", "signup"] as const).map((m) => <button type="button" key={m} onClick={() => { setAuthMode(m); setAuthMsg(""); }}
                       className={`px-3 py-1 font-display uppercase ${authMode === m ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{m === "signin" ? "Sign in" : "Create account"}</button>)}</div>
                     <label className="block text-sm">Name<input className="mt-1 block w-full border border-input bg-card px-3 py-2" maxLength={16} autoComplete="username" value={authUser} onChange={(e) => setAuthUser(e.target.value)} /></label>
