@@ -6,7 +6,7 @@ import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LO
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
-import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, COINS_PER_KILL, WIN_BONUS, type Wallet } from "./economy";
+import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
 import { AdminPanel } from "./AdminPanel";
