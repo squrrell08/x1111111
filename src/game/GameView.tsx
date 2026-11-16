@@ -588,54 +588,46 @@ export default function GameView() {
       )}
 
       {screen === "menu" && (
-        <div className="absolute inset-0 flex flex-col md:flex-row bg-background/85 backdrop-blur-sm">
-          <div className="flex shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border bg-card/60 p-4 md:w-80 md:flex-col md:items-stretch md:border-b-0 md:border-r md:p-8">
-            <h1 className="hidden md:block font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
-            <p className="hidden md:block mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
+        <div className="absolute inset-0 flex flex-col bg-lobby md:flex-row">
+          <LobbyScene titan={settings.titan} skin={wallet.equipped} />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-lobby via-transparent to-lobby/70" />
+          <nav className="relative flex shrink-0 flex-row flex-wrap items-center gap-1 p-4 md:w-72 md:flex-col md:items-stretch md:p-8" aria-label="Main menu">
+            <h1 className="hidden font-display text-5xl uppercase leading-none tracking-tight text-hud md:block">Project<br /><span className="text-hud-warn">Gamma</span></h1>
+            <p className="mb-8 mt-2 hidden text-xs uppercase tracking-[0.3em] text-hud/60 md:block">Alpha 0.4 · online FFA</p>
             {(["play", "loadout", "skins", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
-                className={`px-3 py-2 text-left font-display text-base md:text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
+                className={`lobby-nav-item px-4 py-2 text-left font-display text-base uppercase tracking-[0.15em] transition-colors md:text-2xl ${tab === t ? "bg-hud text-hud-panel" : "text-hud hover:bg-hud/15"}`}>{t}</button>
             ))}
-          </div>
-          <div className="flex-1 overflow-auto p-4 md:p-10">
+            <div className="mt-auto hidden border-l-2 border-hud-accent pl-3 md:block">
+              <div className="font-display text-xl uppercase text-hud">{name}</div>
+              <div className="text-xs uppercase tracking-widest text-hud/60">{titanById(settings.titan).name} · {skinById(wallet.equipped).name}</div>
+            </div>
+          </nav>
+          <div className={`relative flex flex-1 overflow-hidden p-4 md:p-8 ${tab === "play" ? "items-end justify-end" : "justify-end"}`}>
+          <div className={`w-full overflow-auto border-l-2 border-hud-accent bg-hud-panel/85 p-5 text-hud backdrop-blur-sm md:p-7 ${tab === "play" ? "max-w-sm" : "max-w-xl"}`}>
             {tab === "play" && (
-              <div className="max-w-xl space-y-5">
-                <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
-                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes. Join one of the four lobbies or practice against bots.</p>
-                <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
-                  <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
-                  <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
-                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1 / 2 / 3</b> primary / secondary / melee</li>
-                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>{keyLabel(settings.binds.grapple)}</b> gadget</li><li><b>3 · Mouse</b> knife strike</li>
-                  <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
-                </ul>
+              <div className="space-y-4">
+                <h2 className="font-display text-3xl uppercase">Free-for-all</h2>
+                <p className="text-sm text-hud/70">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes on {MAP_NAMES.exoplanet}.</p>
                 <label className="block text-sm">Callsign
-                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2 disabled:opacity-60" maxLength={16} value={name} disabled={!profile}
+                  <input className="mt-1 block w-full border border-hud/30 bg-hud-panel px-3 py-2 disabled:opacity-60" maxLength={16} value={name} disabled={!profile}
                     onChange={(e) => setName(e.target.value)} onBlur={() => void savePlayer({ name })} />
-                  {!profile && <span className="mt-1 block text-xs text-muted-foreground">Sign in to change your callsign.</span>}</label>
-                <div className="space-y-3 border border-border p-4">
-                  <div className="font-display text-lg uppercase">Online · up to {MAX_PLAYERS} players</div>
-                  <table className="w-full text-left text-sm" aria-label="Server browser">
-                    <thead className="text-xs uppercase text-muted-foreground"><tr><th className="py-1">Lobby</th><th>Players</th><th>Map</th><th>Status</th><th /></tr></thead>
-                    <tbody>
-                      {(lobbies ?? []).map((l) => {
-                        const full = l.players >= MAX_PLAYERS;
-                        const st = l.status === "live" ? `Live · ${Math.floor(l.remaining / 60)}:${String(l.remaining % 60).padStart(2, "0")} left` : l.status === "ended" ? "Post-game" : l.status === "waiting" ? "Waiting for players" : "Empty";
-                        return (
-                          <tr key={l.code} className="border-t border-border">
-                            <td className="py-2 font-display text-lg uppercase">{lobbyLabel(l.code)}</td>
-                            <td>{l.players}/{MAX_PLAYERS}</td>
-                            <td>{l.players > 0 ? MAP_NAMES[l.mapId] : "—"}</td>
-                            <td className="text-muted-foreground">{st}</td>
-                            <td className="text-right"><button className="btn-primary" disabled={full} onClick={() => startOnline(l.code)}>{full ? "Full" : "Join"}</button></td>
-                          </tr>);
-                      })}
-                      {!lobbies && <tr><td colSpan={5} className="py-2 text-muted-foreground">Loading lobbies…</td></tr>}
-                    </tbody>
-                  </table>
-                  {netMsg && <p className="text-sm text-primary">{netMsg}</p>}
+                  {!profile && <span className="mt-1 block text-xs text-hud/60">Sign in to change your callsign.</span>}</label>
+                <div aria-label="Server browser" className="space-y-2">
+                  {(lobbies ?? []).map((l) => {
+                    const full = l.players >= MAX_PLAYERS;
+                    const st = l.status === "live" ? `Live · ${Math.floor(l.remaining / 60)}:${String(l.remaining % 60).padStart(2, "0")} left` : l.status === "ended" ? "Post-game" : l.status === "waiting" ? "Waiting for players" : "Empty";
+                    return <div key={l.code} className="border border-hud/30 p-3">
+                      <div className="flex items-baseline justify-between font-display uppercase"><span className="text-xl">{lobbyLabel(l.code)}</span><span className="text-hud/70">{l.players}/{MAX_PLAYERS}</span></div>
+                      <div className="text-xs text-hud/60">{l.players > 0 ? MAP_NAMES[l.mapId] : MAP_NAMES.exoplanet} · {st}</div>
+                      <button className="lobby-nav-item mt-3 w-full bg-hud-warn px-4 py-3 font-display text-xl uppercase tracking-widest text-hud-panel hover:brightness-110 disabled:opacity-50" disabled={full} onClick={() => startOnline(l.code)}>{full ? "Full" : "Join match"}</button>
+                    </div>;
+                  })}
+                  {!lobbies && <p className="text-sm text-hud/60">Loading lobby…</p>}
+                  {netMsg && <p className="text-sm text-hud-warn">{netMsg}</p>}
                 </div>
-                <button className="btn-ghost" onClick={startMatch}>Practice offline vs bots</button>
+                <button className="w-full border border-hud/40 px-4 py-2 font-display uppercase tracking-widest hover:bg-hud/15" onClick={startMatch}>Practice vs bots</button>
+                <p className="text-[11px] leading-relaxed text-hud/50">WASD move · Space jump / double jump / titan dash · Ctrl slide · {keyLabel(settings.binds.grapple)} gadget · {keyLabel(settings.binds.titan)} titan · Tab scores · Esc pause</p>
               </div>
             )}
             {tab === "loadout" && (() => {
@@ -795,6 +787,7 @@ export default function GameView() {
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       )}
