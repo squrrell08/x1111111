@@ -244,7 +244,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const run = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9), sway = Math.sin(g.time * 7) * 0.06 * run;
       const dash = g.time < p.titanDashUntil ? 0.25 : 0;
       if (arm) arm.children.forEach((c) => { c.visible = c.name === p.titanId; });
-      if (arm) { arm.position.set(Math.min(0.65, cam.aspect * 0.6) + sway, -0.65 - Math.abs(sway) * 0.8 - (p.titanReloadUntil ? 0.4 : 0) - dash * 0.4, -1.5 + kick * 2 + dash); arm.rotation.z = sway * 0.5; }
+      if (arm) { arm.scale.setScalar(0.7); arm.position.set(Math.min(0.45, cam.aspect * 0.4) + sway, -0.45 - Math.abs(sway) * 0.8 - (p.titanReloadUntil ? 0.4 : 0) - dash * 0.4, -1.6 + kick * 2 + dash); arm.rotation.z = sway * 0.5; }
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
