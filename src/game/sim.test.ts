@@ -553,19 +553,17 @@ describe("titans", () => {
 });
 import { applyRemoteHit as applyRemoteHitT } from "./sim";
 
-import { createGame as cgD, step as st2 } from "./sim";
+import { createGame as cgD, step as st2, callTitan as ctD, embark as emD } from "./sim";
 describe("titan dash", () => {
   it("Space dashes, spends a charge, two charges max", () => {
-    const g = cgD("bots"); const p = g.fighters[0]!; g.fighters.length = 1; p.titanMeter = 100;
+    const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100;
     const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
-    st2(g, { ...idle, titan: true }, 1 / 60); st2(g, idle, 1 / 60);
-    for (let i = 0; i < 240; i++) st2(g, idle, 1 / 60);
-    st2(g, { ...idle, titan: true }, 1 / 60); st2(g, idle, 1 / 60);
-    expect(p.inTitan).toBe(true);
+    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; expect(emD(g, p)).toBe(true);
     expect(p.titanDash).toBe(TUNING.TITAN_DASH_CHARGES);
     st2(g, { ...idle, fwd: 1, jump: true }, 1 / 60);
     expect(Math.hypot(p.vel.x, p.vel.z)).toBeGreaterThan(20);
     expect(p.titanDash).toBeLessThan(TUNING.TITAN_DASH_CHARGES);
-
+    st2(g, { ...idle, fwd: 1, jump: true }, 1 / 60); // holding Space doesn't dash again
+    expect(p.titanDash).toBeGreaterThan(TUNING.TITAN_DASH_CHARGES - 1.01);
   });
 });
