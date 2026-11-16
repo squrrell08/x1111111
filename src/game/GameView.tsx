@@ -6,7 +6,7 @@ import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LO
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
-import { applyAttachments, ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentById, type Attachments } from "./attachments";
+import { applyAttachments, ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentFits, attachmentById, type Attachments } from "./attachments";
 import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
@@ -640,7 +640,7 @@ export default function GameView() {
                           {slots.map((sl) => <div key={sl} className="flex flex-wrap items-center gap-2">
                             <span className="w-20 text-xs uppercase text-muted-foreground">{SLOT_LABEL[sl]}</span>
                             <button type="button" aria-pressed={!att[sl]} onClick={() => void setAttachment(row.weapon!, sl, null)} className={`border px-2 py-1 text-xs ${!att[sl] ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
-                            {ATTACHMENTS.filter((a) => a.slot === sl).map((a) => { const locked = a.level > level; return <button key={a.id} type="button" disabled={locked} aria-pressed={att[sl] === a.id} title={a.desc}
+                            {ATTACHMENTS.filter((a) => a.slot === sl && attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const locked = a.level > level; return <button key={a.id} type="button" disabled={locked} aria-pressed={att[sl] === a.id} title={a.desc}
                               onClick={() => void setAttachment(row.weapon!, sl, a.id)}
                               className={`border px-2 py-1 text-left text-xs ${att[sl] === a.id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"} disabled:opacity-40`}>
                               {a.name} <span className="opacity-75">· {locked ? `Lv ${a.level}` : a.desc}</span></button>; })}

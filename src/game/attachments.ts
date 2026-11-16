@@ -20,9 +20,13 @@ export type WeaponAttachments = Partial<Record<AttachmentSlot, string>>;
 export type Attachments = Record<string, WeaponAttachments>;
 
 export const attachmentById = (id?: string) => ATTACHMENTS.find((a) => a.id === id);
-/** Melee, rockets and the rail gun take no attachments. */
+/** Melee and the rail gun take no attachments; the rocket launcher only takes a magazine. */
 export const attachmentSlotsFor = (w: Weapon | undefined): readonly AttachmentSlot[] =>
-  !w || w.melee || w.rocket || w.pierce ? [] : ATTACHMENT_SLOTS;
+  !w || w.melee || w.pierce ? [] : w.rocket ? ["mag"] : ATTACHMENT_SLOTS;
+/** The rocket launcher only accepts the Extended Mag. */
+export const attachmentFits = (w: Weapon | undefined, a: Attachment) =>
+  attachmentSlotsFor(w).includes(a.slot) && (!w?.rocket || a.id === "extmag");
+export const ROCKET_EXTMAG = 3;
 
 export function normalizeAttachments(value: unknown, level: number, weapons: readonly Weapon[]): Attachments {
   const out: Attachments = {};
@@ -33,7 +37,7 @@ export function normalizeAttachments(value: unknown, level: number, weapons: rea
     const picked: WeaponAttachments = {};
     for (const slot of slots) {
       const a = attachmentById((raw as Record<string, unknown>)[slot] as string);
-      if (a && a.slot === slot && a.level <= level) picked[slot] = a.id;
+      if (a && a.slot === slot && a.level <= level && attachmentFits(weapons[Number(key)], a)) picked[slot] = a.id;
     }
     if (Object.keys(picked).length) out[key] = picked;
   }
@@ -45,7 +49,8 @@ export function applyAttachments(w: Weapon, att: WeaponAttachments | undefined):
   let recoil = 1, spread = 1, mag = 1, reload = 1;
   for (const slot of attachmentSlotsFor(w)) {
     const a = attachmentById(att?.[slot]);
-    if (!a) continue;
+    if (!a || !attachmentFits(w, a)) continue;
+    if (w.rocket) { mag = ROCKET_EXTMAG / w.mag; continue; }
     recoil *= a.recoil ?? 1; spread *= a.spread ?? 1; mag *= a.mag ?? 1; reload *= a.reload ?? 1;
   }
   return { ...w, spread: w.spread * spread, mag: Math.round(w.mag * mag), reload: +(w.reload * reload).toFixed(2), recoilMul: recoil };
