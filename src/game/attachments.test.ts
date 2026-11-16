@@ -42,3 +42,10 @@ describe("auto reload & rail gun", () => {
     expect(p.ammo[5]).toBe(0); expect(p.reloadUntil).toBeGreaterThan(0);
   });
 });
+
+describe("rail gun extended mag", () => {
+  it("gives 120 rounds and no recoil", () => {
+    const r = aa(WEAPONS[10]!, { mag: "extmag", muzzle: "comp" });
+    expect(r.mag).toBe(120); expect(r.recoilMul).toBe(0);
+  });
+});
