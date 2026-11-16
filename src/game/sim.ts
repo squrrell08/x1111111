@@ -31,6 +31,8 @@ export const TUNING = {
   GRAPPLE_MAX_TIME: 2.5,
   GRAPPLE_COOLDOWN: 1.2,
   STIM_COOLDOWN: 15,
+  /** health restored to the killer on each kill (capped at 100) */
+  KILL_HEAL: 50,
   STIM_DURATION: 6,
   STIM_SPEED_MULTIPLIER: 1.35,
   SLIDE_MIN_SPEED: 6,
@@ -352,12 +354,15 @@ export function applyRemoteHit(g: Game, attackerNetId: string, dmg: number) {
   damage(g, me, by, Math.min(dmg, 200));
 }
 
+/** Killing someone restores some of the killer's health. */
+export function healOnKill(f: Fighter) { if (f.alive) f.hp = Math.min(100, f.hp + TUNING.KILL_HEAL); }
+
 /** A remote player announced their death. */
 export function applyRemoteDeath(g: Game, victimNetId: string, killerNetId: string | null, weapon: string, myNetId: string) {
   const v = g.fighters.find((f) => f.netId === victimNetId);
   const k = killerNetId === myNetId ? g.fighters[0] : g.fighters.find((f) => f.netId === killerNetId);
   if (v) v.alive = false;
-  if (killerNetId === myNetId && !g.over) g.fighters[0]!.kills++;
+  if (killerNetId === myNetId && !g.over) { g.fighters[0]!.kills++; healOnKill(g.fighters[0]!); }
   g.feed.push({ t: g.time, text: k ? `${k.name} ⟶ ${v?.name ?? "?"} (${weapon})` : `${v?.name ?? "?"} fell` });
 }
 
@@ -633,7 +638,7 @@ function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapo
     g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${weaponName})` : `${f.name} fell` });
     return;
   }
-  if (by) { by.kills++; g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})` }); }
+  if (by) { by.kills++; if (by !== f) healOnKill(by); g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})` }); }
   else g.feed.push({ t: g.time, text: `${f.name} fell` });
   if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
 }
