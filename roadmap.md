@@ -28,3 +28,4 @@
 - [x] Remove levels/XP UI, lobbies 2-4 and GammaCoins; unlock all attachments (one equipped at a time) and all skins.
 - [x] Map textures; rename titans; titan dash (Space), running animation, visible first-person arms.
 - [x] Titanfall-style pilot + titan HUD with weapon/gadget icons; Titanfall-style lobby with 3D pilot + titan.
+- [x] Distinct titan models + hands, pilot first-person hands, TF2-style pilot body, titan abilities (Q), 3 dashes, synthesized sound.
