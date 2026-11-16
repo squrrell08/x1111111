@@ -11,12 +11,24 @@ describe("attachments", () => {
     expect(normalizeAttachments({ 0: { muzzle: "comp", grip: "agrip" } }, 5, WEAPONS)).toEqual({ 0: { muzzle: "comp" } });
     expect(normalizeAttachments({ 0: { muzzle: "extmag" } }, 50, WEAPONS)).toEqual({});
   });
-  it("knife, rocket launcher and rail gun take none", () => {
-    expect(attachmentSlotsFor(WEAPONS[3])).toEqual([]); expect(attachmentSlotsFor(WEAPONS[9])).toEqual([]); expect(attachmentSlotsFor(WEAPONS[10])).toEqual([]);
+  it("knife and rail gun take none", () => {
+    expect(attachmentSlotsFor(WEAPONS[3])).toEqual([]); expect(attachmentSlotsFor(WEAPONS[10])).toEqual([]);
   });
   it("the simulation uses attachment stats", () => {
     const g = createGame("bots"); const p = g.fighters[0]!;
     equipAttachments(p, { 0: { mag: "extmag", muzzle: "comp" } });
     expect(p.ammo[0]).toBe(45); expect(weaponStats(p, 0)!.mag).toBe(45);
+  });
+});
+import { applyAttachments as aa, attachmentById as ab, attachmentFits as af } from "./attachments";
+import { TUNING as T } from "./sim";
+describe("rocket launcher", () => {
+  it("extended mag gives a 3 round mag, nothing else fits", () => {
+    expect(aa(WEAPONS[9]!, { mag: "extmag" }).mag).toBe(3);
+    expect(af(WEAPONS[9], ab("speedmag")!)).toBe(false);
+    expect(af(WEAPONS[9], ab("comp")!)).toBe(false);
+  });
+  it("stronger rocket jump, less self damage", () => {
+    expect(T.ROCKET_JUMP_IMPULSE).toBe(30); expect(T.ROCKET_SELF_DAMAGE).toBe(0.15);
   });
 });
