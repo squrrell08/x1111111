@@ -1,3 +1,4 @@
+import { healOnKill, applyRemoteDeath as _ard } from "./sim";
 import { describe, expect, it } from "vitest";
 import { applyRemoteHit, createGame, step, stepFighter, stepRockets, SLOT_WEAPONS, TUNING, upsertRemote, WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, spawn, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, nextMap, resetRound, type Input } from "./sim";
 const idle: Input = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
@@ -480,4 +481,15 @@ describe("map voting", () => {
   it("most votes picks the next map", () => { expect(tallyMapVotes({ a: "foundry", b: "foundry", c: "classic" }, "gallery")).toBe("foundry"); });
   it("no votes falls back to rotation", () => { expect(tallyMapVotes({}, "gallery")).toBe("classic"); });
   it("ties go to the map that comes first in rotation", () => { expect(tallyMapVotes({ a: "gallery", b: "foundry" }, "classic")).toBe("foundry"); });
+});
+
+describe("kill heal", () => {
+  it("a kill restores 50 health, capped at 100", () => {
+    const { p } = arena(); expect(TUNING.KILL_HEAL).toBe(50);
+    p.hp = 30; healOnKill(p); expect(p.hp).toBe(80); healOnKill(p); expect(p.hp).toBe(100);
+  });
+  it("online: the killer heals when the victim announces the death", () => {
+    const { g, p } = arena(); g.mode = "online"; p.netId = "me"; p.hp = 20;
+    _ard(g, "other", "me", "AR", "me"); expect(p.hp).toBe(70);
+  });
 });
