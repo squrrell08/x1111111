@@ -309,7 +309,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       <group ref={gun}>
         <group>
           <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} textures={settings.textures} /></Suspense>
-          <PilotHands weapon={game.current.fighters[0]?.weapon ?? 0} skin={game.current.fighters[0]?.skin} />
+          <PilotHands weapon={game.current.fighters[0]?.weapon ?? 0} skin={game.current.fighters[0]?.skin ?? "default"} />
         </group>
       </group>
     </>
