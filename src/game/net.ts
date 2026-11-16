@@ -121,7 +121,7 @@ export class NetSession {
   private adoptMatch(w: MatchWire) {
     const g = this.getGame(), now = Date.now();
     const isNew = w.id !== this.appliedRoundId;
-    if (w.mapId !== "classic" && w.mapId !== "gallery" && w.mapId !== "foundry") return;
+    if (!MAP_ROTATION.includes(w.mapId)) return;
     const prevId = this.match.id;
     if (prevId !== w.id) { this.votes = {}; this.myVote = null; }
     this.match = { ...w, endsAt: now + w.remaining, nextAt: now + w.nextIn };

@@ -182,10 +182,10 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   return (
     <>
       <color attach="background" args={["#a9b8c4"]} />
-      {settings.fog && <fog attach="fog" args={["#a9b8c4", 40, 110]} />}
+      {settings.fog && <fog attach="fog" args={["#a9b8c4", 50, 170]} />}
       <hemisphereLight args={["#dfe9f2", "#4a4036", 0.6]} />
       <directionalLight position={[20, 30, 10]} intensity={settings.envLight ? 2.2 : 2.8} color="#fff1d6" castShadow={settings.shadows} shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-35} shadow-camera-right={35} shadow-camera-top={35} shadow-camera-bottom={-35} />
+        shadow-camera-left={-100} shadow-camera-right={100} shadow-camera-top={100} shadow-camera-bottom={-100} shadow-camera-far={200} />
       {settings.envLight ? <Environment resolution={64}>
         <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} />
         <Lightformer intensity={1} color="#ffc98a" position={[-5, 1, -1]} rotation-y={Math.PI / 2} scale={[20, 1, 1]} />
