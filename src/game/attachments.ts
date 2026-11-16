@@ -20,9 +20,9 @@ export type WeaponAttachments = Partial<Record<AttachmentSlot, string>>;
 export type Attachments = Record<string, WeaponAttachments>;
 
 export const attachmentById = (id?: string) => ATTACHMENTS.find((a) => a.id === id);
-/** Melee and the rail gun take no attachments; the rocket launcher only takes a magazine. */
+/** Melee takes no attachments; the rocket launcher only takes a magazine. */
 export const attachmentSlotsFor = (w: Weapon | undefined): readonly AttachmentSlot[] =>
-  !w || w.melee || w.pierce ? [] : w.rocket ? ["mag"] : ATTACHMENT_SLOTS;
+  !w || w.melee ? [] : w.rocket ? ["mag"] : ATTACHMENT_SLOTS;
 /** The rocket launcher only accepts the Extended Mag. */
 export const attachmentFits = (w: Weapon | undefined, a: Attachment) =>
   attachmentSlotsFor(w).includes(a.slot) && (!w?.rocket || a.id === "extmag");

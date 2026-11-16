@@ -11,7 +11,7 @@ export const RECOIL_PATTERNS: readonly (readonly (readonly [number, number])[])[
   [[0.08, 0.8], [0.2, 1], [-0.15, 1.1], [-0.25, 0.95], [0.3, 1.15]],
   [[-0.2, 2.5], [0.4, 2.8], [-0.35, 2.6], [0.5, 2.9], [-0.25, 2.7], [0.3, 3]],
   [[0.65, 3.8]],
-  [[-0.5, 6.5], [0.6, 7]],
+  [[-0.9, 8.5], [1.2, 9.5], [-1.4, 10], [1.6, 10.5], [-1.8, 11]],
 ];
 /** Global multiplier on every pattern: higher = more punishing. */
 export const RECOIL_SCALE = 1.6;

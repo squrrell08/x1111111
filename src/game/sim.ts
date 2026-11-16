@@ -82,7 +82,7 @@ export const WEAPONS: Weapon[] = [
   { name: "Kestrel-9", cls: "Pistol", damage: 28, rpm: 420, mag: 15, reload: 0.9, spread: 0.01, pellets: 1, auto: false, range: 70 },
   { name: "Iron-6", cls: "Revolver", damage: 60, rpm: 160, mag: 6, reload: 1.8, spread: 0.006, pellets: 1, auto: false, range: 90 },
   { name: "Rupture-RL", cls: "Rocket launcher", damage: 120, rpm: 40, mag: 1, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 120, rocket: { speed: 32, radius: 5 } },
-  { name: "Arc-Rail", cls: "Railgun", damage: 150, rpm: 45, mag: 2, reload: 2.6, spread: 0, pellets: 1, auto: false, range: 250, pierce: true },
+  { name: "Arc-Rail", cls: "Railgun", damage: 150, rpm: 1200, mag: 5, reload: 2.6, spread: 0, pellets: 1, auto: true, range: 250, pierce: true },
 ];
 
 export type Loadout = { primary: number; secondary: number; melee: number };
@@ -594,7 +594,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   f.triggerHeld = inp.fire;
   if (canFire && !f.reloadUntil && g.time >= f.nextShot) {
     if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload;
-    else { f.ammo[f.weapon] = (f.ammo[f.weapon] ?? 0) - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); kickRecoil(f.recoil, f.weapon, g.time, w.recoilMul); }
+    else { f.ammo[f.weapon] = (f.ammo[f.weapon] ?? 0) - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); kickRecoil(f.recoil, f.weapon, g.time, w.recoilMul); if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload; }
   }
 }
 
