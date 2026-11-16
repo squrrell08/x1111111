@@ -321,6 +321,7 @@ export default function GameView() {
   const leaveOnline = () => {
     net.current?.close(); net.current = null; setRoomInUrl(null);
     game.current = createGame(); setScreen("menu");
+    void loadProfile(); // pick up XP/stats credited during the match
   };
   const startOnline = (code: string) => {
     net.current?.close();

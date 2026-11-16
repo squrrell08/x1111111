@@ -9,12 +9,12 @@ export type Attachment = {
   recoil?: number; spread?: number; mag?: number; reload?: number;
 };
 export const ATTACHMENTS: Attachment[] = [
-  { id: "comp", slot: "muzzle", name: "Compensator", level: 3, desc: "-25% recoil", recoil: 0.75 },
-  { id: "brake", slot: "muzzle", name: "Muzzle Brake", level: 15, desc: "-15% recoil · -15% spread", recoil: 0.85, spread: 0.85 },
-  { id: "extmag", slot: "mag", name: "Extended Mag", level: 6, desc: "+50% ammo · +15% reload time", mag: 1.5, reload: 1.15 },
-  { id: "speedmag", slot: "mag", name: "Speed Mag", level: 12, desc: "-30% reload time", reload: 0.7 },
-  { id: "vgrip", slot: "grip", name: "Vertical Grip", level: 8, desc: "-30% spread", spread: 0.7 },
-  { id: "agrip", slot: "grip", name: "Angled Grip", level: 20, desc: "-15% recoil · -10% reload time", recoil: 0.85, reload: 0.9 },
+  { id: "comp", slot: "muzzle", name: "Compensator", level: 2, desc: "-25% recoil", recoil: 0.75 },
+  { id: "brake", slot: "muzzle", name: "Muzzle Brake", level: 7, desc: "-15% recoil · -15% spread", recoil: 0.85, spread: 0.85 },
+  { id: "extmag", slot: "mag", name: "Extended Mag", level: 3, desc: "+50% ammo · +15% reload time", mag: 1.5, reload: 1.15 },
+  { id: "speedmag", slot: "mag", name: "Speed Mag", level: 6, desc: "-30% reload time", reload: 0.7 },
+  { id: "vgrip", slot: "grip", name: "Vertical Grip", level: 4, desc: "-30% spread", spread: 0.7 },
+  { id: "agrip", slot: "grip", name: "Angled Grip", level: 9, desc: "-15% recoil · -10% reload time", recoil: 0.85, reload: 0.9 },
 ];
 export type WeaponAttachments = Partial<Record<AttachmentSlot, string>>;
 export type Attachments = Record<string, WeaponAttachments>;
