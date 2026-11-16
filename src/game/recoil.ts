@@ -25,9 +25,9 @@ export function recoilKick(weapon: number, shot: number) {
   if (!point) return { yaw: 0, pitch: 0 };
   return { yaw: -point[0] * RECOIL_SCALE * Math.PI / 180, pitch: point[1] * RECOIL_SCALE * Math.PI / 180 };
 }
-export function kickRecoil(state: RecoilState, weapon: number, time: number) {
+export function kickRecoil(state: RecoilState, weapon: number, time: number, scale = 1) {
   const kick = recoilKick(weapon, state.shot);
-  state.yaw += kick.yaw; state.pitch += kick.pitch;
+  state.yaw += kick.yaw * scale; state.pitch += kick.pitch * scale;
   state.shot++; state.lastShot = time;
 }
 export function recoverRecoil(state: RecoilState, time: number, dt: number, rpm: number) {

@@ -2,10 +2,11 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
+import { applyAttachments, ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentById, type Attachments } from "./attachments";
 import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
@@ -264,6 +265,15 @@ export default function GameView() {
     const { data } = await supabase.rpc("save_player", { _display_name: over.name ?? name, _equipped: over.equipped ?? wallet.equipped, _loadout: over.loadout ?? loadout, _gadget: over.gadget ?? settings.gadget });
     if (data) setProfile(profileFromRow(data));
   };
+  const setAttachment = async (weapon: number, slot: string, id: string | null) => {
+    if (!profile) return;
+    const cur = { ...(profile.attachments[weapon] ?? {}) } as Record<string, string>;
+    if (id) cur[slot] = id; else delete cur[slot];
+    const next: Attachments = { ...profile.attachments, [weapon]: cur };
+    setProfile({ ...profile, attachments: next });
+    const { data } = await supabase.rpc("save_attachments", { _att: next });
+    if (data) setProfile(profileFromRow(data));
+  };
   const submitAuth = async () => {
     const err = usernameError(authUser); if (err) { setAuthMsg(err); return; }
     if (authPass.length < 6) { setAuthMsg("Password must be at least 6 characters"); return; }
@@ -317,6 +327,7 @@ export default function GameView() {
     const clean = code;
     const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
     g.fighters[0]!.skin = profile ? wallet.equipped : "default";
+    if (profile) equipAttachments(g.fighters[0]!, profile.attachments);
     game.current = g;
     net.current = new NetSession(clean, true, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`${lobbyLabel(clean)} is full (${MAX_PLAYERS} players)`); leaveOnline();
@@ -380,7 +391,7 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile) return;
     const next = normalizeLoadout({ ...loadout, [slot]: id }, profile.level);
@@ -490,7 +501,7 @@ export default function GameView() {
             </div>}
           </div>
           <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></>}</div>
+            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {weaponStats(p, p.weapon)?.mag ?? w.mag}</span></>}</div>
             <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
             <div className="mt-2 flex flex-wrap justify-end gap-3" aria-label="Equipped weapons">
               {LOADOUT_SLOTS.map((slot, i) => <span key={slot} className={`border-b-2 py-1 text-xs ${p.weapon === p.loadout[slot] ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{i + 1} · {WEAPONS[p.loadout[slot]]?.name}</span>)}
@@ -533,16 +544,16 @@ export default function GameView() {
       )}
 
       {screen === "menu" && (
-        <div className="absolute inset-0 flex bg-background/85 backdrop-blur-sm">
-          <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
-            <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
-            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
+        <div className="absolute inset-0 flex flex-col md:flex-row bg-background/85 backdrop-blur-sm">
+          <div className="flex shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border bg-card/60 p-4 md:w-80 md:flex-col md:items-stretch md:border-b-0 md:border-r md:p-8">
+            <h1 className="hidden md:block font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
+            <p className="hidden md:block mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
             {(["play", "loadout", "skins", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
-                className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
+                className={`px-3 py-2 text-left font-display text-base md:text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
             ))}
           </div>
-          <div className="flex-1 overflow-auto p-10">
+          <div className="flex-1 overflow-auto p-4 md:p-10">
             {tab === "play" && (
               <div className="max-w-xl space-y-5">
                 <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
@@ -583,41 +594,63 @@ export default function GameView() {
                 <button className="btn-ghost" onClick={startMatch}>Practice offline vs bots</button>
               </div>
             )}
-            {tab === "loadout" && (
-              <div className="max-w-2xl space-y-3">
+            {tab === "loadout" && (() => {
+              const level = profile?.level ?? 1;
+              const gadgetName = (gd: Gadget) => gd === "grapple" ? "Grapple" : gd === "stim" ? "Stim" : "None";
+              const gadgetDesc = (gd: Gadget) => gd === "grapple" ? "32 m range · 1.2s cooldown" : gd === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot";
+              const statLine = (id: number) => { const wp = profile ? applyAttachments(WEAPONS[id]!, profile.attachments[id]) : WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}`; };
+              const rows: { key: string; label: string; title: string; sub: string; weapon?: number }[] = [
+                ...LOADOUT_SLOTS.map((slot) => ({ key: slot, label: slot, title: WEAPONS[loadout[slot]]!.name, sub: statLine(loadout[slot]), weapon: loadout[slot] })),
+                { key: "gadget", label: "gadget", title: gadgetName(settings.gadget), sub: gadgetDesc(settings.gadget) },
+              ];
+              return <div className="max-w-2xl space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
                 {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests use the default kit. <button className="underline" onClick={() => setTab("account")}>Sign in</button> to customise your loadout.</p>}
-                {LOADOUT_SLOTS.map((slot, index) => (
-                  <section key={slot} className="space-y-2 border-t border-border pt-4" aria-label={slot}>
-                    <h3 className="flex items-center justify-between font-display text-lg uppercase"><span>{slot}</span><span className="text-sm text-muted-foreground">{String(index + 1).padStart(2, "0")}</span></h3>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {SLOT_WEAPONS[slot].filter((id) => weaponUnlocked(id, profile?.level ?? 1)).filter((id) => open === slot || loadout[slot] === id).map((id) => {
-                        const wp = WEAPONS[id];
-                        if (!wp) return null;
-                        const selected = loadout[slot] === id;
-                        return <Button variant="ghost" key={id} onClick={() => { if (!profile || SLOT_WEAPONS[slot].length < 2) return; if (open !== slot) { setOpen(slot); return; } selectWeapon(slot, id); setOpen(null); }} aria-pressed={selected}
-                          className={`flex h-auto min-h-24 w-full flex-col items-start gap-2 whitespace-normal rounded-none border px-4 py-3 text-left ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-secondary"}`}>
-                          <span className="flex w-full items-center justify-between gap-2"><span className="font-display text-xl uppercase">{wp.name}</span>{selected && <span className="text-xs text-primary">Equipped{open !== slot && profile && SLOT_WEAPONS[slot].length > 1 ? " · Change ▾" : ""}</span>}</span>
-                          <span className="text-xs text-muted-foreground">{wp.cls} · {wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag`}</span>
-                          {!wp.melee && <span className="text-xs text-muted-foreground">{wp.rocket ? `${wp.rocket.radius} m blast · ${wp.rocket.speed} m/s` : `${wp.auto ? "Automatic" : "Single fire"} · ${wp.rpm} rpm`} · {wp.reload}s reload</span>}
-                        </Button>;
-                      })}
-                    </div>
-                  </section>
-                ))}
-                <section className="space-y-3 border-t border-border pt-4" aria-label="Gadget">
-                  <h3 className="font-display text-xl uppercase">Gadget</h3>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {(["grapple", "stim", "none"] as const).filter((gd) => open === "gadget" || settings.gadget === gd).map((gadget) => <Button key={gadget} variant="ghost" aria-label={`Equip ${gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "no gadget"}`} aria-pressed={settings.gadget === gadget}
-                      onClick={() => { if (!profile) return; if (open !== "gadget") { setOpen("gadget"); return; } setSettings({ ...settings, gadget }); void savePlayer({ gadget }); setOpen(null); }}
-                      className={`h-auto min-h-24 items-start flex-col gap-2 rounded-none border px-4 py-3 text-left whitespace-normal ${settings.gadget === gadget ? "border-primary bg-primary/10" : "border-border"}`}>
-                      <span className="font-display text-lg uppercase">{gadget === "grapple" ? "Grapple" : gadget === "stim" ? "Stim" : "None"}{settings.gadget === gadget && <span className="ml-3 text-xs text-primary">Equipped{open !== "gadget" && profile ? " · Change ▾" : ""}</span>}</span>
-                      <span className="text-xs text-muted-foreground">{gadget === "grapple" ? "32 m range · 1.2s cooldown" : gadget === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed for ${TUNING.STIM_DURATION}s · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot"}</span>
-                    </Button>)}
-                  </div>
-                </section>
-              </div>
-            )}
+                <div className="divide-y divide-border border border-border">
+                  {rows.map((row, i) => {
+                    const expanded = open === row.key && !!profile;
+                    const att = row.weapon !== undefined ? profile?.attachments[row.weapon] ?? {} : {};
+                    const slots = row.weapon !== undefined ? attachmentSlotsFor(WEAPONS[row.weapon]) : [];
+                    return <section key={row.key} aria-label={row.label}>
+                      <button type="button" aria-expanded={expanded} disabled={!profile} onClick={() => setOpen(expanded ? null : row.key)}
+                        className={`flex w-full items-center gap-4 px-4 py-3 text-left ${expanded ? "bg-primary/10" : "hover:bg-secondary"} disabled:cursor-default disabled:hover:bg-transparent`}>
+                        <span className="w-6 font-display text-sm text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="hidden w-24 shrink-0 font-display text-xs uppercase tracking-widest text-muted-foreground sm:block">{row.label}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-display text-xl uppercase leading-tight">{row.title}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{row.sub}</span>
+                          {slots.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{slots.map((sl) => <span key={sl} className={`border px-1.5 text-[10px] uppercase ${att[sl] ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{attachmentById(att[sl])?.name ?? `No ${SLOT_LABEL[sl].toLowerCase()}`}</span>)}</span>}
+                        </span>
+                        {profile && <span className="text-xs text-primary">{expanded ? "Close ▴" : "Edit ▾"}</span>}
+                      </button>
+                      {expanded && <div className="space-y-3 border-t border-border bg-card/40 px-4 py-3">
+                        <div className="flex flex-wrap gap-2">
+                          {row.key === "gadget"
+                            ? (["grapple", "stim", "none"] as const).map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
+                                onClick={() => { setSettings({ ...settings, gadget: gd }); void savePlayer({ gadget: gd }); }}
+                                className={`border px-3 py-1.5 font-display text-sm uppercase ${settings.gadget === gd ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>{gadgetName(gd)}</button>)
+                            : SLOT_WEAPONS[row.key as keyof Loadout].filter((id) => weaponUnlocked(id, level)).map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
+                                onClick={() => selectWeapon(row.key as keyof Loadout, id)}
+                                className={`border px-3 py-1.5 text-left ${row.weapon === id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
+                                <span className="block font-display text-sm uppercase">{WEAPONS[id]!.name}</span><span className="block text-[10px] opacity-80">{WEAPONS[id]!.cls}</span></button>)}
+                        </div>
+                        {slots.length > 0 && <div className="space-y-2 border-t border-border pt-3" aria-label="Attachments">
+                          <div className="font-display text-xs uppercase tracking-widest text-muted-foreground">Attachments · {WEAPONS[row.weapon!]!.name}</div>
+                          {slots.map((sl) => <div key={sl} className="flex flex-wrap items-center gap-2">
+                            <span className="w-20 text-xs uppercase text-muted-foreground">{SLOT_LABEL[sl]}</span>
+                            <button type="button" aria-pressed={!att[sl]} onClick={() => void setAttachment(row.weapon!, sl, null)} className={`border px-2 py-1 text-xs ${!att[sl] ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
+                            {ATTACHMENTS.filter((a) => a.slot === sl).map((a) => { const locked = a.level > level; return <button key={a.id} type="button" disabled={locked} aria-pressed={att[sl] === a.id} title={a.desc}
+                              onClick={() => void setAttachment(row.weapon!, sl, a.id)}
+                              className={`border px-2 py-1 text-left text-xs ${att[sl] === a.id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"} disabled:opacity-40`}>
+                              {a.name} <span className="opacity-75">· {locked ? `Lv ${a.level}` : a.desc}</span></button>; })}
+                          </div>)}
+                        </div>}
+                      </div>}
+                    </section>;
+                  })}
+                </div>
+              </div>;
+            })()}
             {tab === "skins" && (
               <div className="max-w-2xl space-y-3">
                 <h2 className="font-display text-3xl uppercase">Skins</h2>

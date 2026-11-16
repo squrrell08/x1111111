@@ -1,5 +1,6 @@
 // Account leveling (pure). Level n needs n*100 XP to reach n+1; capped at 50.
 export const XP_PER_KILL = 50;
+export const XP_PER_WIN = 250;
 export const MAX_LEVEL = 50;
 export const RAILGUN = 10;
 export const RAILGUN_LEVEL = 50;
