@@ -5,9 +5,14 @@ import * as THREE from "three";
 import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, TITANS, titanById, titanWeapon, canEmbark, type TitanId, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
-import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
-import { applyAttachments, ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
-import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, type Wallet } from "./economy";
+import { applyAttachments, ATTACHMENTS, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
+import { SKINS, skinById, equipSkin, type Wallet } from "./economy";
+import { TitanMesh, TitanArms, TITAN_COLORS, titanScale, animateTitan } from "./Models";
+import { PilotHud, TitanHud, GADGET_NAMES } from "./Hud";
+import { GadgetIcon, WeaponIcon, TitanGlyph } from "./HudIcons";
+import LobbyScene from "./LobbyScene";
+/** Everything is unlocked for now: every player owns every skin. */
+const ALL_SKINS: Wallet = { coins: 0, owned: SKINS.map((sk) => sk.id), equipped: "default" };
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
 import { AdminPanel } from "./AdminPanel";
@@ -26,15 +31,43 @@ const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", boot
 const keys = new Set<string>();
 const mouse = { dx: 0, dy: 0 };
 
-function stripeTexture(base: string, stripe: string, ribs: boolean) {
-  const c = document.createElement("canvas"); c.width = c.height = 128;
+type TexStyle = "tile" | "rock" | "panel" | "ribs" | "hazard";
+/** Procedural surface texture: base colour, fine grit, style-specific detail, then grime toward the bottom. */
+function surfaceTexture(base: string, detail: string, style: TexStyle) {
+  const N = 256, c = document.createElement("canvas"); c.width = c.height = N;
   const x = c.getContext("2d")!;
-  x.fillStyle = base; x.fillRect(0, 0, 128, 128);
-  x.fillStyle = stripe;
-  if (ribs) for (let i = 0; i < 128; i += 16) x.fillRect(i, 0, 5, 128);
-  else { for (let i = 0; i < 128; i += 32) { x.fillRect(i, 0, 1, 128); x.fillRect(0, i, 128, 1); } }
-  for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; x.fillRect(Math.random() * 128, Math.random() * 128, 3, 3); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  x.fillStyle = base; x.fillRect(0, 0, N, N);
+  if (style === "rock") for (let i = 0; i < 90; i++) { // blotches
+    x.fillStyle = `rgba(${Math.random() < 0.5 ? "0,0,0" : "255,255,255"},${Math.random() * 0.07})`;
+    x.beginPath(); x.ellipse(Math.random() * N, Math.random() * N, 8 + Math.random() * 40, 4 + Math.random() * 18, Math.random() * 3, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 2600; i++) { const l = Math.random() < 0.5; x.fillStyle = `rgba(${l ? "255,255,255" : "0,0,0"},${Math.random() * 0.09})`; x.fillRect(Math.random() * N, Math.random() * N, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  x.strokeStyle = detail; x.fillStyle = detail;
+  if (style === "tile") {
+    for (let i = 0; i <= N; i += 64) { x.fillRect(i - 1, 0, 2, N); x.fillRect(0, i - 1, N, 2); }
+    x.fillStyle = "rgba(255,255,255,0.06)"; for (let i = 0; i < N; i += 64) { x.fillRect(i + 1, 0, 1, N); x.fillRect(0, i + 1, N, 1); }
+  } else if (style === "rock") {
+    x.lineWidth = 1.5; for (let i = 0; i < 9; i++) { x.beginPath(); let px = Math.random() * N, py = Math.random() * N; x.moveTo(px, py); for (let k = 0; k < 6; k++) { px += (Math.random() - 0.5) * 40; py += Math.random() * 30; x.lineTo(px, py); } x.stroke(); }
+    for (let i = 0; i < N; i += 48) { x.fillStyle = "rgba(0,0,0,0.12)"; x.fillRect(0, i + Math.random() * 10, N, 3); }
+  } else if (style === "panel") {
+    for (let py = 0; py < N; py += 64) for (let px = 0; px < N; px += 128) {
+      const o = (py / 64) % 2 ? 64 : 0;
+      x.strokeRect(px + o + 1, py + 1, 126, 62);
+      x.fillStyle = "rgba(0,0,0,0.35)"; for (const [rx, ry] of [[6, 6], [120, 6], [6, 56], [120, 56]]) x.fillRect(px + o + rx!, py + ry!, 3, 3);
+    }
+    x.fillStyle = "rgba(0,0,0,0.25)"; for (let i = 0; i < 8; i++) x.fillRect(20 + i * 6, 150, 3, 26); // vent
+    x.fillStyle = detail; x.fillRect(0, 100, N, 6);
+  } else if (style === "ribs") {
+    for (let i = 0; i < N; i += 32) { x.fillStyle = "rgba(0,0,0,0.3)"; x.fillRect(i, 0, 6, N); x.fillStyle = "rgba(255,255,255,0.12)"; x.fillRect(i + 6, 0, 3, N); }
+  } else {
+    x.save(); x.beginPath(); x.rect(0, 0, N, N); x.clip();
+    for (let i = -N; i < N * 2; i += 48) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 24, 0); x.lineTo(i + 24 - N, N); x.lineTo(i - N, N); x.closePath(); x.fill(); }
+    x.restore();
+  }
+  const gr = x.createLinearGradient(0, 0, 0, N); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(30,20,10,0.22)");
+  x.fillStyle = gr; x.fillRect(0, 0, N, N);
+  for (let i = 0; i < 14; i++) { x.fillStyle = `rgba(20,15,10,${Math.random() * 0.08})`; x.fillRect(Math.random() * N, Math.random() * N * 0.5, 2 + Math.random() * 3, 40 + Math.random() * 120); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 
@@ -42,11 +75,11 @@ const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"]
 
 function MapMesh({ boxes, textures, shadows }: { boxes: Box[]; textures: boolean; shadows: boolean }) {
   const tex = useMemo(() => ({
-    floor: stripeTexture("#5a5d61", "#4a4c50", false),
-    wall: stripeTexture("#8b8f94", "#777b80", false),
-    bridge: stripeTexture("#d9a21b", "#2b2b2b", true),
-    booth: stripeTexture("#c8ccd0", "#a8acb0", false),
-    container: CONTAINER_COLORS.map((c) => stripeTexture(c, "rgba(0,0,0,0.25)", true)),
+    floor: surfaceTexture("#6b6258", "rgba(0,0,0,0.28)", "tile"),
+    wall: surfaceTexture("#8a7f73", "rgba(0,0,0,0.3)", "rock"),
+    bridge: surfaceTexture("#d9a21b", "#2b2b2b", "hazard"),
+    booth: surfaceTexture("#c3c7cb", "rgba(40,45,50,0.45)", "panel"),
+    container: CONTAINER_COLORS.map((c) => surfaceTexture(c, "rgba(0,0,0,0.25)", "ribs")),
   }), []);
   return (
     <group>
@@ -56,7 +89,8 @@ function MapMesh({ boxes, textures, shadows }: { boxes: Box[]; textures: boolean
         let map: THREE.Texture | null = null;
         if (textures) {
           map = (b.kind === "container" ? tex.container[i % 5]! : tex[b.kind as keyof typeof KIND_COLORS]).clone(); map.needsUpdate = true;
-          map.repeat.set(Math.max(sx, sz) / (b.kind === "floor" ? 4 : 3), b.kind === "floor" ? sz / 4 : sy / 3);
+          const tile = b.kind === "floor" ? 8 : b.kind === "wall" ? 10 : 4;
+          map.repeat.set(Math.max(sx, sz) / tile, b.kind === "floor" ? sz / tile : Math.max(1, sy / tile));
         }
         return (
           <mesh key={i} position={[(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2]} castShadow={shadows} receiveShadow={shadows}>
@@ -83,6 +117,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const eyeHeight = useRef(TUNING.EYE);
   const titans = useRef<(THREE.Group | null)[]>([]);
   const titanArm = useRef<THREE.Group>(null);
+  const walk = useRef<{ x: number; z: number; phase: number; speed: number }[]>([]);
 
   useFrame((_, rawDt) => {
     const g = game.current;
@@ -137,10 +172,14 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       if (!t) return;
       const src = f.inTitan ? f.pos : t.pos, drop = Math.max(0, t.landAt - g.time) * 40;
       m.position.set(src.x, src.y + drop, src.z); m.rotation.y = f.inTitan ? f.yaw : t.yaw;
-      const spec = titanById(f.titanId);
-      m.scale.set(spec.id === "legion" ? 1.15 : spec.id === "ronin" ? 0.9 : 1, 1, spec.id === "legion" ? 1.15 : spec.id === "ronin" ? 0.9 : 1);
-      const body = m.children[0] as THREE.Mesh | undefined;
-      if (body) (body.material as THREE.MeshStandardMaterial).color.set(TITAN_COLORS[spec.id]);
+      const spec = titanById(f.titanId), sc = titanScale(spec.id);
+      m.scale.set(sc, 1, sc);
+      for (const ci of [0, 4]) { const part = m.children[ci]; const body = (part instanceof THREE.Mesh ? part : part?.children[0]) as THREE.Mesh | undefined; if (body) (body.material as THREE.MeshStandardMaterial).color.set(TITAN_COLORS[spec.id]); }
+      // running animation from how far the titan moved this frame
+      const wk = (walk.current[i] ??= { x: src.x, z: src.z, phase: 0, speed: 0 });
+      const v = Math.hypot(src.x - wk.x, src.z - wk.z) / Math.max(dt, 1e-3); wk.x = src.x; wk.z = src.z;
+      wk.speed += (Math.min(1, v / 9) - wk.speed) * (1 - Math.exp(-8 * dt)); wk.phase += dt * (2 + v * 0.9);
+      animateTitan(m, wk.phase, wk.speed);
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -196,7 +235,9 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       titanArm.current.position.copy(cam.position); titanArm.current.quaternion.copy(cam.quaternion);
       const kick = Math.min(0.1, Math.max(0, p.titanNextShot - g.time));
       const arm = titanArm.current.children[0];
-      if (arm) arm.position.set(0.9, -0.9 - (p.titanReloadUntil ? 0.4 : 0), -1.6 + kick * 2);
+      const run = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9), sway = Math.sin(g.time * 7) * 0.06 * run;
+      const dash = g.time < p.titanDashUntil ? 0.25 : 0;
+      if (arm) { arm.position.set(0.85 + sway, -0.85 - Math.abs(sway) * 0.8 - (p.titanReloadUntil ? 0.4 : 0) - dash * 0.4, -1.5 + kick * 2 + dash); arm.rotation.z = sway * 0.5; }
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
@@ -260,13 +301,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         <boxGeometry args={[0.03, 0.03, 1]} />
         <meshBasicMaterial color="#2b2b2b" />
       </mesh>
-      {game.current.fighters.map((f, i) => <TitanMesh key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; }} shadows={settings.shadows} />)}
-      <group ref={titanArm} visible={false}>
-        <group>
-          <mesh><boxGeometry args={[0.5, 0.5, 1.6]} /><meshStandardMaterial color="#3d4248" metalness={0.6} roughness={0.4} /></mesh>
-          <mesh position={[0, 0.05, -1.1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.12, 0.14, 1, 10]} /><meshStandardMaterial color="#1b1d20" metalness={0.8} roughness={0.3} /></mesh>
-        </group>
-      </group>
+      {game.current.fighters.map((f, i) => <TitanMesh key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; if (el) el.visible = false; }} shadows={settings.shadows} />)}
+      <TitanArms ref={titanArm} />
       <group ref={gun}>
         <group>
           <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} textures={settings.textures} /></Suspense>
@@ -275,20 +311,6 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     </>
   );
 }
-
-const TITAN_COLORS: Record<TitanId, string> = { ion: "#4f7aa8", legion: "#6b6f45", ronin: "#a8553f" };
-/** Blocky procedural titan, ~4.5 m tall; first child is the hull so its colour can follow the chassis. */
-const TitanMesh = ({ ref, shadows }: { ref: (el: THREE.Group | null) => void; shadows: boolean }) => (
-  <group ref={ref} visible={false}>
-    <mesh position={[0, 3.1, 0]} castShadow={shadows}><boxGeometry args={[2.2, 1.6, 1.6]} /><meshStandardMaterial color="#4f7aa8" roughness={0.6} metalness={0.4} /></mesh>
-    <mesh position={[0, 3.3, -0.85]}><boxGeometry args={[1, 0.3, 0.12]} /><meshStandardMaterial color="#1b1d20" emissive="#5ad1ff" emissiveIntensity={0.8} /></mesh>
-    {[-0.6, 0.6].map((x) => <mesh key={x} position={[x, 1.15, 0]} castShadow={shadows}><boxGeometry args={[0.55, 2.3, 0.7]} /><meshStandardMaterial color="#2d3136" roughness={0.7} /></mesh>)}
-    {[-1.4, 1.4].map((x) => <mesh key={x} position={[x, 2.9, -0.2]} castShadow={shadows}><boxGeometry args={[0.5, 1.6, 0.5]} /><meshStandardMaterial color="#3d4248" roughness={0.6} /></mesh>)}
-    <mesh position={[1.4, 2.3, -1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.18, 0.22, 1.4, 10]} /><meshStandardMaterial color="#1b1d20" metalness={0.8} roughness={0.3} /></mesh>
-  </group>
-);
-
-const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
 
 function fmt(t: number) { const s = Math.max(0, Math.ceil(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 
@@ -303,9 +325,8 @@ export default function GameView() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
   const [showBoard, setShowBoard] = useState(false);
-  const [wallet, setWalletState] = useState<Wallet>(DEFAULT_WALLET);
+  const [wallet, setWalletState] = useState<Wallet>(ALL_SKINS);
   const [open, setOpen] = useState<string | null>(null);
-  const [lastReward, setLastReward] = useState(0);
   const rewarded = useRef("");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -315,7 +336,7 @@ export default function GameView() {
   const applyProfile = (pr: Profile | null) => {
     setProfile(pr);
     if (pr) { setWalletState(pr.wallet); setLoadout(pr.loadout); setName(pr.displayName); setSettings((st) => ({ ...st, gadget: pr.gadget })); }
-    else { setWalletState(DEFAULT_WALLET); setLoadout({ ...GUEST_LOADOUT }); setName(guestCallsign.current); setSettings((st) => ({ ...st, gadget: GUEST_GADGET })); }
+    else { setWalletState((w) => ({ ...ALL_SKINS, equipped: w.equipped })); setLoadout({ ...GUEST_LOADOUT }); setName(guestCallsign.current); setSettings((st) => ({ ...st, gadget: GUEST_GADGET })); }
   };
   const loadProfile = async () => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -331,8 +352,8 @@ export default function GameView() {
   };
   const setAttachment = async (weapon: number, slot: string, id: string | null) => {
     if (!profile) return;
-    const cur = { ...(profile.attachments[weapon] ?? {}) } as Record<string, string>;
-    if (id) cur[slot] = id; else delete cur[slot];
+    // one attachment per weapon: picking one replaces whatever was there
+    const cur: Record<string, string> = id ? { [slot]: id } : {};
     const next: Attachments = { ...profile.attachments, [weapon]: cur };
     setProfile({ ...profile, attachments: next });
     const { data } = await supabase.rpc("save_attachments", { _att: next });
@@ -391,7 +412,7 @@ export default function GameView() {
     net.current?.close();
     const clean = code;
     const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
-    g.fighters[0]!.skin = profile ? wallet.equipped : "default";
+    g.fighters[0]!.skin = wallet.equipped;
     if (profile) equipAttachments(g.fighters[0]!, profile.attachments);
     g.fighters[0]!.titanId = profile ? settings.titan : "ion";
     game.current = g;
@@ -457,10 +478,10 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile) return;
-    const next = normalizeLoadout({ ...loadout, [slot]: id }, profile.level);
+    const next = normalizeLoadout({ ...loadout, [slot]: id });
     setLoadout(next); void savePlayer({ loadout: next });
   };
 
@@ -476,29 +497,17 @@ export default function GameView() {
         rewarded.current = token;
         const me = g.fighters[0]!;
         const won = g.over.winners.length === 1 && g.over.winners[0] === me.name;
-        // Only online matches pay out; coins and stats are credited by the backend from verified deaths.
-        if (!profile || g.mode !== "online") setLastReward(0);
-        else {
-          setLastReward(matchReward(me.kills, false));
+        // stats are credited by the backend from verified deaths in online matches
+        if (profile && g.mode === "online") {
           const session = net.current;
-          void (async () => {
-            if (won && session && await session.claimWin()) setLastReward(matchReward(me.kills, true));
-            await loadProfile();
-          })();
+          void (async () => { if (won && session) await session.claimWin(); await loadProfile(); })();
         }
       }
     }
   }, [g, g.over]);
-  // Predict level-ups during online matches: backend credits 50 XP per verified kill.
-  const levelBase = useRef({ key: "", xp: 0, level: 1 });
-  const [levelBanner, setLevelBanner] = useState<{ level: number; until: number } | null>(null);
-  if (profile && g.mode === "online" && !g.over) {
-    const key = `${net.current?.matchKey ?? ""}`;
-    if (levelBase.current.key !== key) levelBase.current = { key, xp: profile.xp, level: profile.level };
-    const predicted = levelFromXp(levelBase.current.xp + p.kills * XP_PER_KILL);
-    if (predicted > levelBase.current.level) { levelBase.current.level = predicted; setTimeout(() => setLevelBanner({ level: predicted, until: Date.now() + 10_000 }), 0); }
-  }
-  useEffect(() => { if (!levelBanner) return; const t = setTimeout(() => setLevelBanner(null), Math.max(0, levelBanner.until - Date.now())); return () => clearTimeout(t); }, [levelBanner]);
+  // weapon name/description card shown for a few seconds after boarding
+  const titanIntro = useRef({ inTitan: false, at: -10 });
+  if (p.inTitan !== titanIntro.current.inTitan) titanIntro.current = { inTitan: p.inTitan, at: p.inTitan ? g.time : -10 };
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
   const paused = screen !== "playing" || !!g.over;
   if (paused) { /* freeze the sim while in menus */ }
@@ -528,7 +537,7 @@ export default function GameView() {
           {scoped && <div className="scope-overlay" aria-label="Scoped aim"><div className="scope-lens"><div className="scope-reticle-horizontal" /><div className="scope-reticle-vertical" /><div className="scope-center" /></div></div>}
           {aiming && !scoped && sight !== "focus" && <div className={`aim-sight aim-sight-${sight}`} aria-label={sight === "red-dot" ? "Red dot sight" : "Iron sights"}>{sight === "red-dot" ? <span className="aim-dot" /> : <><span className="iron-rear" /><span className="iron-front" /></>}</div>}
           <div className="pointer-events-none absolute left-1/2 top-1/2">
-            {(!aiming || sight === "focus") && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
+            {!p.inTitan && (!aiming || sight === "focus") && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
               <div key={i} className="absolute" style={{
                 background: settings.crossColor, boxShadow: "0 0 0 1px rgba(0,0,0,.6)",
                 width: x ? settings.crossSize : 2, height: y ? settings.crossSize : 2,
@@ -540,54 +549,10 @@ export default function GameView() {
           </div>
           {dmgRecent && <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_120px_rgba(220,40,20,0.55)]" />}
           {!p.alive && <div className="absolute inset-0 grid place-items-center bg-destructive/30 text-4xl font-display uppercase tracking-widest">Eliminated — respawning</div>}
-
-          <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 whitespace-nowrap font-display">
-            <div className="bg-card/80 px-3 py-1 text-lg">{p.kills} <span className="text-muted-foreground text-xs">/ {TUNING.KILLS_TO_WIN}</span></div>
-            <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{timerText}</div>
-            <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
-          </div>
-          {levelBanner && <div role="status" aria-label="Level up" className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 border border-primary bg-primary px-6 py-2 text-center font-display uppercase text-primary-foreground shadow-lg">
-            <div className="text-xs tracking-widest">Level up</div><div className="text-3xl">Level {levelBanner.level}</div>
-            {SKINS.filter((sk) => sk.level === levelBanner.level).map((sk) => <div key={sk.id} className="text-xs">Unlocked skin: {sk.name}</div>)}
-            {levelBanner.level === MAX_LEVEL && <div className="text-xs">Secret weapon unlocked: {WEAPONS[10]!.name}</div>}
-          </div>}
-          <div aria-label="Current map" className="absolute left-1/2 top-16 -translate-x-1/2 bg-card/80 px-3 py-1 text-xs font-display uppercase">{MAP_NAMES[g.mapId]}</div>
-          {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">{lobbyLabel(ns.code)} · {ns.roster.length}/{MAX_PLAYERS}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start</div> : null}</div>}
-          <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
-            {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
-          </div>
-          <div className="absolute bottom-28 left-6 sm:bottom-6 font-display">
-            <div className="text-xs uppercase tracking-widest text-muted-foreground">Integrity</div>
-            <div className="mt-1 h-3 w-40 sm:w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
-            <div className="mt-2 text-xs text-muted-foreground">
-              {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? p.sprinting ? "SPRINTING" : "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
-            </div>
-            {p.gadget !== "none" && <div aria-label="Gadget status" className="mt-2 text-sm text-primary">
-              {keyLabel(settings.binds.grapple)} · {p.gadget !== "grapple" ? `${GADGET_NAMES[p.gadget]} · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : g.time < p.cloakUntil ? `CLOAKED ${Math.ceil(p.cloakUntil - g.time)}s · ` : g.time < p.scanUntil ? `SCANNING ${Math.ceil(p.scanUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
-            </div>}
-          </div>
-          <div aria-label="Titan status" className="absolute bottom-40 left-1/2 -translate-x-1/2 text-center font-display sm:bottom-24">
-            {p.inTitan && p.titan ? <>
-              <div className="text-xs uppercase tracking-widest text-muted-foreground">{titanById(p.titanId).name} · hull</div>
-              <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary" style={{ width: `${Math.max(0, p.titan.hp / titanById(p.titanId).hp * 100)}%` }} /></div>
-              <div className="mt-1 text-xs text-muted-foreground">{keyLabel(settings.binds.titan)} to disembark</div>
-            </> : p.titan ? <div className="bg-card/80 px-3 py-1 text-sm uppercase">
-              {g.time < p.titan.landAt ? `Titanfall in ${Math.ceil(p.titan.landAt - g.time)}s` : canEmbark(g, p) ? `${keyLabel(settings.binds.titan)} · Board ${titanById(p.titanId).name}` : `${titanById(p.titanId).name} ready · ${Math.round(Math.hypot(p.pos.x - p.titan.pos.x, p.pos.z - p.titan.pos.z))} m`}
-            </div> : <div className="w-48">
-              <div className="text-xs uppercase tracking-widest text-muted-foreground">{p.titanMeter >= 100 ? `${keyLabel(settings.binds.titan)} · Call ${titanById(p.titanId).name}` : `Titan ${Math.floor(p.titanMeter)}%`}</div>
-              <div className="mt-1 h-1.5 bg-card/70"><div className="h-full bg-primary" style={{ width: `${p.titanMeter}%` }} /></div>
-            </div>}
-          </div>
-          {p.inTitan ? <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{p.titanReloadUntil ? "··" : p.titanAmmo}<span className="text-xl text-muted-foreground"> / {titanWeapon(p).mag}</span></div>
-            <div className="text-sm uppercase tracking-widest">{titanWeapon(p).name} <span className="text-muted-foreground">{titanWeapon(p).cls}</span></div>
-          </div> : <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {weaponStats(p, p.weapon)?.mag ?? w.mag}</span></>}</div>
-            <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
-            <div className="mt-2 flex flex-wrap justify-end gap-3" aria-label="Equipped weapons">
-              {LOADOUT_SLOTS.map((slot, i) => <span key={slot} className={`border-b-2 py-1 text-xs ${p.weapon === p.loadout[slot] ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{i + 1} · {WEAPONS[p.loadout[slot]]?.name}</span>)}
-            </div>
-          </div>}
+          {p.inTitan && p.titan
+            ? <TitanHud g={g} p={p} binds={settings.binds} timerText={timerText} leader={sorted[0]!} lobbyText={ns ? `${lobbyLabel(ns.code)} · ${ns.roster.length}/${MAX_PLAYERS}` : MAP_NAMES[g.mapId]} introAt={titanIntro.current.at} />
+            : <PilotHud g={g} p={p} binds={settings.binds} timerText={timerText} leader={sorted[0]!} lobbyText={ns ? `${lobbyLabel(ns.code)} · ${ns.roster.length}/${MAX_PLAYERS}` : MAP_NAMES[g.mapId]} />}
+          {ns && ns.match.status === "waiting" && ns.status === "connected" && <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 font-display text-sm uppercase text-hud">Need 2 players to start</div>}
           {showBoard && <Board g={g} />}
         </>
       )}
@@ -596,9 +561,7 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
-          {!profile ? <p className="text-sm text-muted-foreground">Sign in to earn GammaCoins.</p>
-            : g.mode !== "online" ? <p className="text-sm text-muted-foreground">Bot matches don't earn GammaCoins or count toward stats.</p>
-            : <p className="font-display text-2xl uppercase text-primary">≈ +{lastReward} GammaCoins</p>}
+          {g.mode !== "online" && <p className="text-sm text-muted-foreground">Bot matches don't count toward stats.</p>}
           <Board g={g} inline />
           {ns ? (
             <>
