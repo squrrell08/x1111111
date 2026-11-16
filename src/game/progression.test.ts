@@ -16,9 +16,9 @@ describe("leveling", () => {
     expect(skinsForLevel(1)).toEqual(["default"]);
     expect(skinsForLevel(50)).toHaveLength(6);
   });
-  it("rail gun: 2 mag, one shot, unlocked at 50 only", () => {
+  it("rail gun: 5 mag, one shot, unlocked at 50 only", () => {
     const rg = WEAPONS[RAILGUN]!;
-    expect(rg.mag).toBe(2); expect(rg.damage).toBeGreaterThanOrEqual(100); expect(rg.pierce).toBe(true);
+    expect(rg.mag).toBe(5); expect(rg.damage).toBeGreaterThanOrEqual(100); expect(rg.pierce).toBe(true);
     expect(SLOT_WEAPONS.primary).toContain(RAILGUN);
     expect(weaponUnlocked(RAILGUN, 49)).toBe(false); expect(weaponUnlocked(RAILGUN, 50)).toBe(true);
     expect(normalizeLoadout({ primary: RAILGUN, secondary: 1, melee: 3 }, 49).primary).toBe(0);
