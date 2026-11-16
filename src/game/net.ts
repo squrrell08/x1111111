@@ -29,14 +29,14 @@ export function tickHz(players: number) {
 }
 
 /** The fixed public server list. */
-export const LOBBIES = ["LOBBY1", "LOBBY2", "LOBBY3", "LOBBY4"] as const;
+export const LOBBIES = ["LOBBY1"] as const;
 export type LobbyInfo = { code: string; players: number; mapId: MapId; status: "empty" | "waiting" | "live" | "ended"; remaining: number };
 export const lobbyLabel = (code: string) => `Lobby #${code.replace("LOBBY", "")}`;
 
 export async function listLobbies(): Promise<LobbyInfo[]> {
   const { data, error } = await supabase.rpc("list_lobbies");
   if (error || !data) throw new Error(error?.message ?? "Couldn't load lobbies");
-  return data.map((r) => ({ code: r.code, players: r.players, remaining: r.remaining,
+  return data.filter((r) => (LOBBIES as readonly string[]).includes(r.code)).map((r) => ({ code: r.code, players: r.players, remaining: r.remaining,
     mapId: (MAP_ROTATION as readonly string[]).includes(r.map_id) ? (r.map_id as MapId) : "exoplanet",
     status: (["empty", "waiting", "live", "ended"].includes(r.status) ? r.status : "empty") as LobbyInfo["status"] }));
 }

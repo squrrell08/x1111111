@@ -8,7 +8,7 @@ describe("attachments", () => {
   it("extended mag adds 50% ammo", () => expect(applyAttachments(WEAPONS[0]!, { mag: "extmag" }).mag).toBe(45));
   it("compensator cuts recoil 25%", () => expect(applyAttachments(WEAPONS[0]!, { muzzle: "comp" }).recoilMul).toBe(0.75));
   it("locked attachments are dropped", () => {
-    expect(normalizeAttachments({ 0: { muzzle: "comp", grip: "agrip" } }, 5, WEAPONS)).toEqual({ 0: { muzzle: "comp" } });
+    expect(normalizeAttachments({ 0: { muzzle: "comp", grip: "agrip" } }, 50, WEAPONS)).toEqual({ 0: { muzzle: "comp" } });
     expect(normalizeAttachments({ 0: { muzzle: "extmag" } }, 50, WEAPONS)).toEqual({});
   });
   it("knife takes none, rail gun takes all", () => {

@@ -1,4 +1,4 @@
-// Weapon attachments (pure). Unlock levels mirror the backend's attachment_unlock().
+// Weapon attachments (pure). Everything is unlocked for now; each weapon holds one attachment.
 import type { Weapon } from "./sim";
 
 export type AttachmentSlot = "muzzle" | "mag" | "grip";
@@ -41,7 +41,9 @@ export function normalizeAttachments(value: unknown, level: number, weapons: rea
       const a = attachmentById((raw as Record<string, unknown>)[slot] as string);
       if (a && a.slot === slot && a.level <= level && attachmentFits(weapons[Number(key)], a)) picked[slot] = a.id;
     }
-    if (Object.keys(picked).length) out[key] = picked;
+    // only one attachment per weapon
+    const first = Object.entries(picked)[0];
+    if (first) out[key] = { [first[0]]: first[1] };
   }
   return out;
 }

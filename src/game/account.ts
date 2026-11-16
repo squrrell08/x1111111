@@ -1,7 +1,7 @@
 // Player accounts: name + password. Guests play with fixed defaults and earn nothing.
 import { DEFAULT_LOADOUT, normalizeLoadout, type Loadout, type Gadget } from "./sim";
 import { normalizeWallet, skinsForLevel, type Wallet } from "./economy";
-import { levelFromXp } from "./progression";
+import { MAX_LEVEL } from "./progression";
 import { normalizeAttachments, type Attachments } from "./attachments";
 import { WEAPONS, normalizeGadget } from "./sim";
 
@@ -55,7 +55,8 @@ type Row = {
 };
 export function profileFromRow(r: Row): Profile {
   const g = normalizeGadget(r.gadget);
-  const xp = r.xp ?? 0, level = levelFromXp(xp);
+  // levels are switched off for now: every account is fully unlocked
+  const xp = r.xp ?? 0, level = MAX_LEVEL;
   return {
     id: r.id, xp, level, attachments: normalizeAttachments(r.attachments, level, WEAPONS),
     stats: { kills: r.kills, deaths: r.deaths, assists: r.assists, damage: r.damage_dealt },

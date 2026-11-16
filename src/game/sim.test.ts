@@ -549,6 +549,23 @@ describe("titans", () => {
     for (let i = 0; i < 4; i++) applyRemoteHitT(g, "e", 400);
     expect(p.titan).toBeNull(); expect(p.inTitan).toBe(false); expect(p.alive).toBe(true); expect(p.vel.y).toBe(18);
   });
-  it("offers three chassis", () => { expect(TITANS.map((t) => t.name)).toEqual(["Ion", "Legion", "Ronin"]); });
+  it("offers three chassis", () => { expect(TITANS.map((t) => t.name)).toEqual(["Arclight", "Bulwark", "Wraith"]); });
 });
 import { applyRemoteHit as applyRemoteHitT } from "./sim";
+
+import { callTitan as ct2, embark as em2, createGame as cg2, step as st2 } from "./sim";
+describe("titan dash", () => {
+  it("Space dashes, spends a charge, two charges max", () => {
+    const g = cg2("bots"); const p = g.fighters[0]!; g.fighters.length = 1; p.titanMeter = 100;
+    const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+    st2(g, { ...idle, titan: true }, 1 / 60); st2(g, idle, 1 / 60);
+    for (let i = 0; i < 240; i++) st2(g, idle, 1 / 60);
+    st2(g, { ...idle, titan: true }, 1 / 60); st2(g, idle, 1 / 60);
+    expect(p.inTitan).toBe(true);
+    expect(p.titanDash).toBe(TUNING.TITAN_DASH_CHARGES);
+    st2(g, { ...idle, fwd: 1, jump: true }, 1 / 60);
+    expect(Math.hypot(p.vel.x, p.vel.z)).toBeGreaterThan(20);
+    expect(p.titanDash).toBeLessThan(TUNING.TITAN_DASH_CHARGES);
+    void ct2; void em2;
+  });
+});
