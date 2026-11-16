@@ -672,7 +672,7 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
 }
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapon ?? 0) {
-  const weaponName = WEAPONS[weapon]?.name ?? "";
+  const weaponName = weapon === -1 ? "Impulse" : WEAPONS[weapon]?.name ?? "";
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this
