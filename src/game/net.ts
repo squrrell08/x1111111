@@ -4,7 +4,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TUNING, WEAPONS, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
+  TUNING, WEAPONS, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, applyRemotePush, isCloaked, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
 } from "./sim";
 
 export const MAX_PLAYERS = 10;
