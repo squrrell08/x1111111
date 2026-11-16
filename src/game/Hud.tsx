@@ -48,7 +48,7 @@ function TopBar({ g, p, timerText, leader, lobbyText }: Omit<Common, "binds">) {
 }
 
 function Feed({ g, p }: { g: Game; p: Fighter }) {
-  return <div className="pointer-events-none absolute right-4 top-4 space-y-1 text-right font-display text-sm uppercase">
+  return <div className="pointer-events-none absolute right-2 top-24 space-y-1 text-right font-display text-xs uppercase sm:right-4 sm:top-4 sm:text-sm">
     {g.feed.slice(-5).map((f, i) => {
       const fade = Math.max(0, Math.min(1, 5 - (g.time - f.t)));
       const mine = f.killer === p.name || f.victim === p.name;
