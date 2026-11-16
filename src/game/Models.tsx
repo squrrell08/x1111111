@@ -12,7 +12,7 @@ const Metal = ({ c, r = 0.6, m = 0.4 }: { c: string; r?: number; m?: number }) =
  * 0 hull, 1 visor, 2 left leg, 3 right leg, 4 left arm, 5 right arm (holds the gun).
  */
 export const TitanMesh = ({ ref, shadows, color = "#4f7aa8" }: { ref?: (el: THREE.Group | null) => void; shadows: boolean; color?: string }) => (
-  <group ref={ref}>
+  <group ref={ref ?? null}>
     <mesh position={[0, 3.1, 0]} castShadow={shadows}><boxGeometry args={[2.2, 1.6, 1.6]} /><Metal c={color} /></mesh>
     <mesh position={[0, 3.3, -0.82]}><boxGeometry args={[1, 0.3, 0.12]} /><meshStandardMaterial color="#1b1d20" emissive="#5ad1ff" emissiveIntensity={0.9} /></mesh>
     {[-0.6, 0.6].map((x) => (
@@ -48,7 +48,7 @@ export function animateTitan(m: THREE.Group, phase: number, speed01: number) {
 
 /** First-person titan arms: right arm grips the cannon, left arm braces the foregrip. */
 export const TitanArms = ({ ref }: { ref?: React.Ref<THREE.Group> }) => (
-  <group ref={ref} visible={false}>
+  <group ref={ref ?? null} visible={false}>
     <group>
       {/* cannon */}
       <mesh position={[0, 0, -0.2]}><boxGeometry args={[0.42, 0.46, 1.5]} /><Metal c="#2b2f34" m={0.65} /></mesh>

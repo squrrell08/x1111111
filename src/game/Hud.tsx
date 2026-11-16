@@ -5,7 +5,7 @@ import { GadgetIcon, WeaponIcon, TitanGlyph, DashIcon, EjectIcon } from "./HudIc
 
 export const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
 
-type Common = { g: Game; p: Fighter; binds: Binds; timerText: string; leader: Fighter; lobbyText?: string };
+type Common = { g: Game; p: Fighter; binds: Binds; timerText: string; leader: Fighter; lobbyText?: string | undefined };
 
 /** Ring gauge: an arc filled to `pct` with optional content in the middle. */
 function Ring({ pct, size = 112, children, label }: { pct: number; size?: number; children?: React.ReactNode; label?: string }) {
