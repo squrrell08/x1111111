@@ -420,7 +420,7 @@ describe("sprinting", () => {
 
 describe("map rotation", () => {
   it("cycles the two-level arena, classic arena and Foundry on every completed round", () => {
-    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("foundry"); expect(nextMap("foundry")).toBe("gallery");
+    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("foundry"); expect(nextMap("foundry")).toBe("exoplanet"); expect(nextMap("exoplanet")).toBe("gallery");
     for (const mode of ["bots", "online"] as const) {
       const g = createGame(mode, "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
       const p = g.fighters[0]; if (!p) throw new Error("Missing player");

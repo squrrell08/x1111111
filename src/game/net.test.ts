@@ -41,7 +41,7 @@ describe("online map rotation", () => {
     expect(g.mapId).toBe("foundry"); expect(lateGame.mapId).toBe("foundry");
     expect(followerGame.mapId).toBe("classic"); // original follower is not subscribed in this single-channel mock
     player.kills = 20; vi.advanceTimersByTime(10200); deliver();
-    expect(g.mapId).toBe("gallery"); expect(lateGame.mapId).toBe("gallery");
+    expect(g.mapId).toBe("exoplanet"); expect(lateGame.mapId).toBe("exoplanet");
     leader.close(); follower.close(); late.close();
   });
 });
