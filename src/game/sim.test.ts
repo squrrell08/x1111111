@@ -493,3 +493,31 @@ describe("kill heal", () => {
     _ard(g, "other", "me", "AR", "me"); expect(p.hp).toBe(70);
   });
 });
+
+import { isCloaked, scannedBy, applyRemotePush, stepGrenades, equipGadget as _eg } from "./sim";
+describe("new gadgets", () => {
+  const press = (g: any, p: any) => { stepFighter(g, p, { ...idle, gadget: true }, 1 / 60); stepFighter(g, p, idle, 1 / 60); };
+  it("cloak lasts 5s, survives firing, and hides you from distant bots", () => {
+    const { g, p } = arena(); _eg(p, "cloak"); press(g, p);
+    expect(isCloaked(g, p)).toBe(true);
+    stepFighter(g, p, { ...idle, fire: true }, 1 / 60); expect(isCloaked(g, p)).toBe(true);
+    g.time += TUNING.CLOAK_DURATION; expect(isCloaked(g, p)).toBe(false);
+    expect(TUNING.CLOAK_COOLDOWN).toBeGreaterThan(TUNING.CLOAK_DURATION);
+  });
+  it("pulse scanner reveals enemies in range only while active", () => {
+    const { g, p } = arena(); _eg(p, "scanner");
+    const e = { ...p, id: 9, pos: { x: 10, y: 0, z: 0 }, alive: true } as any; const far = { ...e, pos: { x: 100, y: 0, z: 0 } };
+    expect(scannedBy(g, p, e)).toBe(false); press(g, p);
+    expect(scannedBy(g, p, e)).toBe(true); expect(scannedBy(g, p, far)).toBe(false);
+    g.time += TUNING.SCAN_DURATION; expect(scannedBy(g, p, e)).toBe(false);
+  });
+  it("impulse nade knocks the thrower back without damaging them", () => {
+    const { g, p } = arena(); _eg(p, "impulse"); p.pitch = -Math.PI / 2;
+    press(g, p); expect(g.grenades.length).toBe(1);
+    for (let i = 0; i < 90 && g.grenades.length; i++) stepGrenades(g, 1 / 60), g.time += 1 / 60;
+    expect(g.grenades.length).toBe(0); expect(p.vel.y).toBeGreaterThan(5); expect(p.hp).toBe(100);
+  });
+  it("remote pushes are clamped", () => {
+    const { g, p } = arena(); applyRemotePush(g, { x: 0, y: 999, z: 0 }); expect(p.vel.y).toBeLessThanOrEqual(40);
+  });
+});

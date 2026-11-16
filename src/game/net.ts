@@ -4,7 +4,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TUNING, WEAPONS, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
+  TUNING, WEAPONS, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, applyRemotePush, isCloaked, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
 } from "./sim";
 
 export const MAX_PLAYERS = 10;
@@ -82,6 +82,9 @@ export class NetSession {
         // the killer claims its own kill XP; the backend checks the lobby is live with 2+ players
         if (payload.killer === this.myId && payload.from !== this.myId && this.uid && this.match.status === "live")
           void supabase.rpc("credit_kill", { _match: this.matchKey });
+      })
+      .on("broadcast", { event: "push" }, ({ payload }) => {
+        if (payload.round === this.match.id && payload.target === this.myId) applyRemotePush(this.getGame(), payload);
       })
       .on("broadcast", { event: "vote" }, ({ payload }) => {
         if (payload.round === this.match.id && this.match.status === "ended" && MAP_ROTATION.includes(payload.map)) this.votes[payload.from] = payload.map;
@@ -166,6 +169,7 @@ export class NetSession {
     const now = Date.now(), g = this.getGame();
     for (const ev of g.outbox.splice(0)) {
       if (ev.type === "hit") this.send("hit", { round: this.match.id, from: this.myId, target: ev.target, dmg: ev.dmg });
+      else if (ev.type === "push") this.send("push", { round: this.match.id, from: this.myId, target: ev.target, x: ev.x, y: ev.y, z: ev.z });
       else {
         this.send("death", { round: this.match.id, from: this.myId, killer: ev.killer, weapon: ev.weapon });
         if (this.uid && this.match.status === "live") this.reportDeath(ev.killer, ev.dmg ?? {});
@@ -178,7 +182,7 @@ export class NetSession {
       const me = g.fighters[0]!, q = (v: number) => Math.round(v * 100) / 100;
       this.send("state", {
         round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
-        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined,
+        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined, ck: isCloaked(g, me) || undefined,
       });
     }
     if (this.isPublic && this.isCoordinator && now - this.lastBeat > 4000) {

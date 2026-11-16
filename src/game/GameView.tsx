@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
@@ -75,6 +75,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const tracers = useRef<(THREE.Mesh | null)[]>([]);
   const rockets = useRef<(THREE.Group | null)[]>([]);
   const blasts = useRef<(THREE.Mesh | null)[]>([]);
+  const nades = useRef<(THREE.Mesh | null)[]>([]);
   const gun = useRef<THREE.Group>(null);
   const rope = useRef<THREE.Mesh>(null);
   const ready = useRef(false);
@@ -122,6 +123,9 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const m = bots.current[i]; if (!m) return;
       m.visible = f.alive; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
       m.scale.y = f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1;
+      // cloak hides the body behind a faint shimmer; an active scan shows enemies through walls
+      const cloaked = isCloaked(g, f), scanned = scannedBy(g, p, f);
+      m.children.forEach((c, ci) => { c.visible = ci < 3 ? !cloaked : ci === 3 ? cloaked && !scanned : scanned; });
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -142,6 +146,10 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       if (!r) return;
       m.position.set(r.pos.x, r.pos.y, r.pos.z);
       m.lookAt(r.pos.x + r.dir.x, r.pos.y + r.dir.y, r.pos.z + r.dir.z);
+    });
+    nades.current.forEach((m, i) => {
+      if (!m) return; const n = g.grenades[i]; m.visible = !!n;
+      if (n) m.position.set(n.pos.x, n.pos.y, n.pos.z);
     });
     blasts.current.forEach((m, i) => {
       if (!m) return;
@@ -194,6 +202,14 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
             <meshStandardMaterial color="#1b1d20" emissive={skinById(f.skin).visor} emissiveIntensity={0.6} />
           </mesh>
           <group position={[0.3, 1.1, -0.3]} scale={0.65}><Suspense fallback={null}><WeaponModel weapon={f.weapon} textures={settings.textures} /></Suspense></group>
+          <mesh position={[0, 0.85, 0]} visible={false}>
+            <capsuleGeometry args={[0.4, 1, 4, 10]} />
+            <meshStandardMaterial color="#cfe8ff" transparent opacity={0.08} roughness={0.1} metalness={0.9} depthWrite={false} />
+          </mesh>
+          <mesh position={[0, 0.85, 0]} visible={false} renderOrder={10}>
+            <capsuleGeometry args={[0.42, 1, 4, 10]} />
+            <meshBasicMaterial color="#ff3b30" transparent opacity={0.55} depthTest={false} depthWrite={false} />
+          </mesh>
         </group>
       ))}
       {Array.from({ length: 16 }).map((_, i) => (
@@ -207,6 +223,11 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
           <mesh rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.07, 0.25, 4, 8]} /><meshStandardMaterial metalness={0.7} roughness={0.3} /></mesh>
           <mesh position={[0, 0, -0.22]}><sphereGeometry args={[0.1, 8, 8]} /><meshBasicMaterial color={CONTAINER_COLORS[2]} /></mesh>
         </group>
+      ))}
+      {Array.from({ length: 8 }).map((_, i) => (
+        <mesh key={`nade-${i}`} ref={(el) => { nades.current[i] = el; }} visible={false}>
+          <sphereGeometry args={[0.12, 10, 8]} /><meshStandardMaterial color="#5ad1ff" emissive="#5ad1ff" emissiveIntensity={0.8} />
+        </mesh>
       ))}
       {Array.from({ length: 16 }).map((_, i) => (
         <mesh key={`blast-${i}`} ref={(el) => { blasts.current[i] = el; }} visible={false}>
@@ -225,6 +246,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     </>
   );
 }
+
+const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
 
 function fmt(t: number) { const s = Math.max(0, Math.ceil(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 
@@ -498,7 +521,7 @@ export default function GameView() {
               {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? p.sprinting ? "SPRINTING" : "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
             </div>
             {p.gadget !== "none" && <div aria-label="Gadget status" className="mt-2 text-sm text-primary">
-              {keyLabel(settings.binds.grapple)} · {p.gadget === "stim" ? `Stim · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
+              {keyLabel(settings.binds.grapple)} · {p.gadget !== "grapple" ? `${GADGET_NAMES[p.gadget]} · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : g.time < p.cloakUntil ? `CLOAKED ${Math.ceil(p.cloakUntil - g.time)}s · ` : g.time < p.scanUntil ? `SCANNING ${Math.ceil(p.scanUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
             </div>}
           </div>
           <div className="absolute bottom-6 right-6 text-right font-display">
@@ -597,8 +620,15 @@ export default function GameView() {
             )}
             {tab === "loadout" && (() => {
               const level = profile?.level ?? 1;
-              const gadgetName = (gd: Gadget) => gd === "grapple" ? "Grapple" : gd === "stim" ? "Stim" : "None";
-              const gadgetDesc = (gd: Gadget) => gd === "grapple" ? "32 m range · 1.2s cooldown" : gd === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot";
+              const gadgetName = (gd: Gadget) => GADGET_NAMES[gd];
+              const gadgetDesc = (gd: Gadget) => ({
+                grapple: "32 m range · 1.2s cooldown",
+                stim: `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed · ${TUNING.STIM_COOLDOWN}s cooldown`,
+                cloak: `Near-invisible for ${TUNING.CLOAK_DURATION}s, even while shooting · ${TUNING.CLOAK_COOLDOWN}s cooldown`,
+                scanner: `See enemies through walls within ${TUNING.SCAN_RANGE} m for ${TUNING.SCAN_DURATION}s · ${TUNING.SCAN_COOLDOWN}s cooldown`,
+                impulse: `Thrown blast that knocks players back · ${TUNING.NADE_DAMAGE} dmg max · ${TUNING.NADE_COOLDOWN}s cooldown`,
+                none: "Empty slot",
+              })[gd];
               const statLine = (id: number) => { const wp = profile ? applyAttachments(WEAPONS[id]!, profile.attachments[id]) : WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}`; };
               const rows: { key: string; label: string; title: string; sub: string; weapon?: number }[] = [
                 ...LOADOUT_SLOTS.map((slot) => ({ key: slot, label: slot, title: WEAPONS[loadout[slot]]!.name, sub: statLine(loadout[slot]), weapon: loadout[slot] })),
@@ -627,7 +657,7 @@ export default function GameView() {
                       {expanded && <div className="space-y-3 border-t border-border bg-card/40 px-4 py-3">
                         <div className="flex flex-wrap gap-2">
                           {row.key === "gadget"
-                            ? (["grapple", "stim", "none"] as const).map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
+                            ? GADGETS.map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
                                 onClick={() => { setSettings({ ...settings, gadget: gd }); void savePlayer({ gadget: gd }); }}
                                 className={`border px-3 py-1.5 font-display text-sm uppercase ${settings.gadget === gd ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>{gadgetName(gd)}</button>)
                             : SLOT_WEAPONS[row.key as keyof Loadout].filter((id) => weaponUnlocked(id, level)).map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
