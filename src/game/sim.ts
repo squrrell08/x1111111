@@ -51,6 +51,19 @@ export const TUNING = {
   ROCKET_JUMP_IMPULSE: 30,
   ROCKET_JUMP_UP_SCALE: 1.2,
   ROCKET_SELF_DAMAGE: 0.15,
+  CLOAK_DURATION: 5,
+  CLOAK_COOLDOWN: 20,
+  /** bots only notice a cloaked enemy this close */
+  CLOAK_REVEAL_DIST: 6,
+  SCAN_DURATION: 4,
+  SCAN_RANGE: 35,
+  SCAN_COOLDOWN: 18,
+  NADE_COOLDOWN: 8,
+  NADE_SPEED: 20,
+  NADE_FUSE: 1.2,
+  NADE_RADIUS: 7,
+  NADE_DAMAGE: 25,
+  NADE_IMPULSE: 24,
 };
 
 export type Weapon = {
@@ -76,12 +89,21 @@ export type Loadout = { primary: number; secondary: number; melee: number };
 export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
 export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6, 10], secondary: [1, 7, 8, 9], melee: [3] };
 export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
-export type Gadget = "grapple" | "stim" | "none";
-export function normalizeGadget(value: unknown): Gadget { return value === "none" || value === "stim" ? value : "grapple"; }
+export const GADGETS = ["grapple", "stim", "cloak", "scanner", "impulse", "none"] as const;
+export type Gadget = (typeof GADGETS)[number];
+export function normalizeGadget(value: unknown): Gadget { return (GADGETS as readonly unknown[]).includes(value) ? value as Gadget : "grapple"; }
 export function equipGadget(f: Fighter, gadget: Gadget) {
   f.gadget = normalizeGadget(gadget);
   if (f.gadget !== "grapple") { f.grapple = null; f.grappleHeld = false; }
   if (f.gadget !== "stim") f.stimUntil = 0;
+  if (f.gadget !== "cloak") f.cloakUntil = 0;
+  if (f.gadget !== "scanner") f.scanUntil = 0;
+}
+/** Remote players report cloak in snapshots; local fighters use their own timer. */
+export const isCloaked = (g: Game, f: Fighter) => f.alive && (f.remote ? !!f.cloaked : g.time < f.cloakUntil);
+/** Enemies the viewer's active scan reveals through walls. */
+export function scannedBy(g: Game, viewer: Fighter, f: Fighter) {
+  return f !== viewer && f.alive && g.time < viewer.scanUntil && Math.sqrt(dist2(viewer.pos, f.pos)) <= TUNING.SCAN_RANGE;
 }
 export function capMovementSpeed(f: Fighter) {
   const speed = Math.hypot(f.vel.x, f.vel.z);
@@ -223,6 +245,7 @@ export type Fighter = {
   sliding: boolean; slideHeld: boolean; slideUntil: number;
   grapple: Vec3 | null; grappleHeld: boolean; grappleUntil: number; grappleReadyAt: number;
   stimHeld: boolean; stimUntil: number; stimReadyAt: number;
+  cloakUntil: number; scanUntil: number; cloaked?: boolean;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
@@ -240,9 +263,10 @@ export type Fighter = {
 export type Hit = { t: number; from: Vec3; to: Vec3; byPlayer: boolean };
 export type Rocket = { pos: Vec3; dir: Vec3; by: Fighter; weapon: number; remaining: number };
 export type Explosion = { t: number; pos: Vec3; radius: number };
+export type Grenade = { pos: Vec3; vel: Vec3; by: Fighter; explodeAt: number };
 export type Game = {
   time: number; boxes: Box[]; fighters: Fighter[]; tracers: Hit[];
-  rockets: Rocket[]; explosions: Explosion[];
+  rockets: Rocket[]; explosions: Explosion[]; grenades: Grenade[];
   feed: { t: number; text: string }[]; over: null | { winners: string[]; reason: string };
   hitMarkerAt: number; damageAt: number; spawns: Vec3[];
   mode: "bots" | "online";
@@ -252,7 +276,8 @@ export type Game = {
 };
 export type NetEvent =
   | { type: "hit"; target: string; dmg: number }
-  | { type: "death"; killer: string | null; weapon: string; dmg?: Record<string, number> };
+  | { type: "death"; killer: string | null; weapon: string; dmg?: Record<string, number> }
+  | { type: "push"; target: string; x: number; y: number; z: number };
 
 const SPAWNS: Vec3[] = [
   { x: -27, y: 0, z: -27 }, { x: 27, y: 0, z: -27 }, { x: -27, y: 0, z: 27 }, { x: 27, y: 0, z: 27 },
@@ -280,7 +305,7 @@ function newFighter(id: number, name: string): Fighter {
     hp: 100, alive: true, respawnAt: 0, kills: 0, deaths: 0, grounded: false, jumpsLeft: 1, jumpHeld: false, sprinting: false,
     sliding: false, slideHeld: false, slideUntil: 0,
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
-    stimHeld: false, stimUntil: 0, stimReadyAt: 0,
+    stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
   };
@@ -296,7 +321,7 @@ export function equipAttachments(f: Fighter, att: Attachments) {
 }
 export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "gallery"): Game {
   const g: Game = {
-    time: 0, boxes: mapBoxes(mapId), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
+    time: 0, boxes: mapBoxes(mapId), fighters: [], tracers: [], rockets: [], explosions: [], grenades: [], feed: [], over: null,
     hitMarkerAt: -1, damageAt: -1, spawns: mapSpawns(mapId), mode, mapId, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
@@ -317,7 +342,7 @@ export function resetRound(g: Game, mapId: MapId) {
   g.mapId = mapId;
   g.boxes = mapBoxes(mapId);
   g.spawns = mapSpawns(mapId);
-  g.time = 0; g.over = null; g.feed = []; g.tracers = []; g.rockets = []; g.explosions = []; g.outbox = [];
+  g.time = 0; g.over = null; g.feed = []; g.tracers = []; g.rockets = []; g.explosions = []; g.grenades = []; g.outbox = [];
   g.hitMarkerAt = -1; g.damageAt = -1;
   for (const f of g.fighters) {
     f.kills = 0; f.deaths = 0; f.stimReadyAt = 0; f.nextShot = 0; f.triggerHeld = false;
@@ -328,7 +353,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -338,6 +363,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.name = s.n; f.target = { x: s.x, y: s.y, z: s.z }; f.yaw = s.yaw; f.pitch = s.pitch;
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
   f.sliding = s.sliding === true;
+  f.cloaked = s.ck === true;
   if (typeof s.s === "string") f.skin = s.s.slice(0, 16);
   f.uid = typeof s.u === "string" && /^[0-9a-f-]{36}$/.test(s.u) ? s.u : undefined;
 }
@@ -352,6 +378,17 @@ export function applyRemoteHit(g: Game, attackerNetId: string, dmg: number) {
   const by = g.fighters.find((f) => f.netId === attackerNetId);
   if (!by || g.over) return;
   damage(g, me, by, Math.min(dmg, 200));
+}
+
+/** Local player was knocked back by a remote player's impulse grenade. */
+export function applyRemotePush(g: Game, v: Vec3) {
+  const me = g.fighters[0]!; if (!me.alive || g.over) return;
+  const c = (n: number) => Math.max(-40, Math.min(40, Number(n) || 0));
+  pushFighter(me, { x: c(v.x), y: c(v.y), z: c(v.z) });
+}
+function pushFighter(f: Fighter, v: Vec3) {
+  f.vel.x += v.x; f.vel.y += v.y; f.vel.z += v.z; capMovementSpeed(f);
+  f.grounded = false; f.wallNormal = null; f.wallTime = 0; f.grapple = null;
 }
 
 /** Killing someone restores some of the killer's health. */
@@ -383,7 +420,7 @@ export function spawn(g: Game, f: Fighter) {
   f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
   f.sprinting = false;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
-  f.stimHeld = false; f.stimUntil = 0;
+  f.stimHeld = false; f.stimUntil = 0; f.cloakUntil = 0; f.scanUntil = 0;
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
 
@@ -421,6 +458,12 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
     f.hp = 100;
     f.stimUntil = g.time + T.STIM_DURATION;
     f.stimReadyAt = g.time + T.STIM_COOLDOWN;
+  }
+  // cloak, scanner and impulse grenade reuse the stim cooldown timer
+  else if (f.alive && stimPressed && g.time >= f.stimReadyAt) {
+    if (f.gadget === "cloak") { f.cloakUntil = g.time + T.CLOAK_DURATION; f.stimReadyAt = g.time + T.CLOAK_COOLDOWN; }
+    else if (f.gadget === "scanner") { f.scanUntil = g.time + T.SCAN_DURATION; f.stimReadyAt = g.time + T.SCAN_COOLDOWN; }
+    else if (f.gadget === "impulse") { throwGrenade(g, f); f.stimReadyAt = g.time + T.NADE_COOLDOWN; }
   }
   f.sprinting = f.alive && !!inp.sprint && inp.fwd > 0 && !inp.slide;
   const walkSpeed = (f.sprinting ? T.SPRINT_SPEED : T.WALK_SPEED) * (f.gadget === "stim" && g.time < f.stimUntil ? T.STIM_SPEED_MULTIPLIER : 1);
@@ -657,7 +700,7 @@ function botInput(g: Game, f: Fighter): Input {
   for (const e of g.fighters) {
     if (e === f || !e.alive) continue;
     const ep = eye(e); const d = Math.sqrt(dist2(o, ep));
-    if (d > 45 || d >= best) continue;
+    if (d > 45 || d >= best || (isCloaked(g, e) && d > TUNING.CLOAK_REVEAL_DIST)) continue;
     const dir = { x: (ep.x - o.x) / d, y: (ep.y - o.y) / d, z: (ep.z - o.z) / d };
     if (rayWorld(g, o, dir, d) < d - 0.5) continue;
     // bots prefer the player a bit
@@ -684,6 +727,45 @@ function botInput(g: Game, f: Fighter): Input {
     if (f.ammo[f.weapon]! < WEAPONS[f.weapon]!.mag / 2) inp.reload = true;
   }
   return inp;
+}
+
+export function throwGrenade(g: Game, f: Fighter) {
+  const o = eye(f), cp = Math.cos(f.pitch);
+  const d = { x: -Math.sin(f.yaw) * cp, y: Math.sin(f.pitch), z: -Math.cos(f.yaw) * cp };
+  const v = TUNING.NADE_SPEED;
+  g.grenades.push({ pos: { x: o.x + d.x * 0.5, y: o.y + d.y * 0.5, z: o.z + d.z * 0.5 },
+    vel: { x: d.x * v + f.vel.x * 0.5, y: d.y * v + 3, z: d.z * v + f.vel.z * 0.5 }, by: f, explodeAt: g.time + TUNING.NADE_FUSE });
+}
+const inWorld = (g: Game, p: Vec3) => p.y < 0 || g.boxes.some((b) => p.x > b.min.x && p.x < b.max.x && p.y > b.min.y && p.y < b.max.y && p.z > b.min.z && p.z < b.max.z);
+/** Impulse grenades bounce, then knock everyone nearby away (little damage, none to the thrower). */
+export function stepGrenades(g: Game, dt: number) {
+  const T = TUNING;
+  g.grenades = g.grenades.filter((n) => {
+    n.vel.y -= T.GRAVITY * dt;
+    for (const ax of ["x", "y", "z"] as const) {
+      const prev = n.pos[ax]; n.pos[ax] += n.vel[ax] * dt;
+      if (inWorld(g, n.pos)) {
+        n.pos[ax] = prev; n.vel[ax] *= -0.35;
+        if (ax === "y") { n.vel.x *= 0.7; n.vel.z *= 0.7; }
+      }
+    }
+    if (g.time < n.explodeAt) return true;
+    g.explosions.push({ t: g.time, pos: { ...n.pos }, radius: T.NADE_RADIUS });
+    for (const f of g.fighters) {
+      if (!f.alive) continue;
+      const c = { x: f.pos.x, y: f.pos.y + fighterHeight(f) / 2, z: f.pos.z };
+      const dl = { x: c.x - n.pos.x, y: c.y - n.pos.y, z: c.z - n.pos.z };
+      const d = Math.hypot(dl.x, dl.y, dl.z);
+      if (d >= T.NADE_RADIUS) continue;
+      if (d > 0.001 && rayWorld(g, n.pos, { x: dl.x / d, y: dl.y / d, z: dl.z / d }, d) < d - 0.01) continue;
+      const k = 1 - d / T.NADE_RADIUS, len = Math.max(d, 0.001), imp = T.NADE_IMPULSE * k;
+      const v = { x: dl.x / len * imp, y: Math.max(dl.y / len, 0.35) * imp, z: dl.z / len * imp };
+      if (f !== n.by) damage(g, f, n.by, T.NADE_DAMAGE * k, -1);
+      if (f.remote) { if (n.by.id === 0 && f.netId) g.outbox.push({ type: "push", target: f.netId, x: v.x, y: v.y, z: v.z }); }
+      else if (f.alive) pushFighter(f, v);
+    }
+    return false;
+  });
 }
 
 /** Swept projectile collision prevents fast rockets from passing through thin cover. */
@@ -740,6 +822,7 @@ export function step(g: Game, playerInput: Input, dt: number) {
     if (g.over) return;
   }
   stepRockets(g, dt);
+  stepGrenades(g, dt);
   g.tracers = g.tracers.filter((t) => g.time - t.t < 0.08);
   g.feed = g.feed.filter((x) => g.time - x.t < 5);
   if (g.mode === "bots" && g.time >= TUNING.MATCH_TIME) endMatch(g, "Time limit");
