@@ -37,14 +37,14 @@ export async function listLobbies(): Promise<LobbyInfo[]> {
   const { data, error } = await supabase.rpc("list_lobbies");
   if (error || !data) throw new Error(error?.message ?? "Couldn't load lobbies");
   return data.map((r) => ({ code: r.code, players: r.players, remaining: r.remaining,
-    mapId: (MAP_ROTATION as readonly string[]).includes(r.map_id) ? (r.map_id as MapId) : "gallery",
+    mapId: (MAP_ROTATION as readonly string[]).includes(r.map_id) ? (r.map_id as MapId) : "exoplanet",
     status: (["empty", "waiting", "live", "ended"].includes(r.status) ? r.status : "empty") as LobbyInfo["status"] }));
 }
 
 export class NetSession {
   readonly myId = crypto.randomUUID();
   roster: { id: string; name: string; at: number }[] = [];
-  match: MatchInfo = { id: "", status: "waiting", endsAt: 0, nextAt: 0, winners: [], reason: "", mapId: "gallery" };
+  match: MatchInfo = { id: "", status: "waiting", endsAt: 0, nextAt: 0, winners: [], reason: "", mapId: "exoplanet" };
   status = "connecting";
   private channel: RealtimeChannel;
   private loop: ReturnType<typeof setInterval>;
@@ -183,6 +183,8 @@ export class NetSession {
       this.send("state", {
         round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
         yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined, ck: isCloaked(g, me) || undefined,
+        tt: me.titanId, it: me.inTitan || undefined,
+        ...(me.titan ? { tx: q(me.titan.pos.x), ty: q(me.titan.pos.y), tz: q(me.titan.pos.z), tyaw: q(me.titan.yaw), th: Math.round(me.titan.hp), td: q(Math.max(0, me.titan.landAt - g.time)) } : {}),
       });
     }
     if (this.isPublic && this.isCoordinator && now - this.lastBeat > 4000) {

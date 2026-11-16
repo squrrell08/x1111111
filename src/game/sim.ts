@@ -64,7 +64,32 @@ export const TUNING = {
   NADE_RADIUS: 7,
   NADE_DAMAGE: 25,
   NADE_IMPULSE: 24,
+  /** seconds to fill the titan meter passively */
+  TITAN_BUILD_TIME: 90,
+  /** meter % gained per kill */
+  TITAN_KILL_BONUS: 20,
+  TITAN_DROP_TIME: 3,
+  TITAN_EMBARK_DIST: 4,
+  TITAN_RADIUS: 1.2,
+  TITAN_HEIGHT: 4.5,
+  TITAN_EYE: 4,
+  TITAN_EJECT_V: 18,
 };
+
+export type TitanId = "ion" | "legion" | "ronin";
+export type TitanSpec = { id: TitanId; name: string; cls: string; hp: number; speed: number; weapon: Weapon };
+export const TITANS: TitanSpec[] = [
+  { id: "ion", name: "Ion", cls: "Balanced", hp: 2500, speed: 7,
+    weapon: { name: "Splitter Rifle", cls: "Titan rifle", damage: 45, rpm: 400, mag: 40, reload: 2.5, spread: 0.01, pellets: 1, auto: true, range: 160 } },
+  { id: "legion", name: "Legion", cls: "Heavy", hp: 3500, speed: 5.5,
+    weapon: { name: "Predator Cannon", cls: "Titan minigun", damage: 30, rpm: 900, mag: 100, reload: 4, spread: 0.03, pellets: 1, auto: true, range: 140 } },
+  { id: "ronin", name: "Ronin", cls: "Assault", hp: 1800, speed: 9.5,
+    weapon: { name: "Leadwall", cls: "Titan shotgun", damage: 22, rpm: 110, mag: 6, reload: 2.2, spread: 0.06, pellets: 8, auto: false, range: 45 } },
+];
+export const titanById = (id: unknown) => TITANS.find((t) => t.id === id) ?? TITANS[0]!;
+export function normalizeTitan(value: unknown): TitanId { return titanById(value).id; }
+/** A called-in titan: falls until landAt, then can be boarded. */
+export type TitanUnit = { pos: Vec3; yaw: number; hp: number; landAt: number };
 
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
@@ -145,7 +170,8 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
 
 export type MapId = "classic" | "gallery" | "foundry" | "exoplanet";
 export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks", exoplanet: "Exoplanet · Large" };
-export const MAP_ROTATION: readonly MapId[] = ["gallery", "classic", "foundry", "exoplanet"];
+/** Other arenas stay buildable but are out of rotation for now. */
+export const MAP_ROTATION: readonly MapId[] = ["exoplanet"];
 /** Next map from post-game votes (netId/voter -> map). Most votes wins; ties and no votes fall back to rotation order. */
 export function tallyMapVotes(votes: Record<string, MapId>, current: MapId): MapId {
   const counts = new Map<MapId, number>();
@@ -155,7 +181,7 @@ export function tallyMapVotes(votes: Record<string, MapId>, current: MapId): Map
   const order = [...Array(MAP_ROTATION.length)].map((_, i) => MAP_ROTATION[(MAP_ROTATION.indexOf(current) + 1 + i) % MAP_ROTATION.length]!);
   return order.find((m) => counts.get(m) === top)!;
 }
-export function nextMap(map: MapId): MapId { return MAP_ROTATION[(MAP_ROTATION.indexOf(map) + 1) % MAP_ROTATION.length] ?? "gallery"; }
+export function nextMap(map: MapId): MapId { return MAP_ROTATION[(MAP_ROTATION.indexOf(map) + 1) % MAP_ROTATION.length] ?? "exoplanet"; }
 
 // Original Stackyard blockout, retained alongside the two-level arena.
 export function buildClassicStackyard(): Box[] {
@@ -268,7 +294,7 @@ export function buildExoplanet(): Box[] {
 
 function mapBoxes(map: MapId) { return map === "exoplanet" ? buildExoplanet() : map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
 
-export type Input = { fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
+export type Input = { titan?: boolean; fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
   id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
@@ -279,6 +305,8 @@ export type Fighter = {
   grapple: Vec3 | null; grappleHeld: boolean; grappleUntil: number; grappleReadyAt: number;
   stimHeld: boolean; stimUntil: number; stimReadyAt: number;
   cloakUntil: number; scanUntil: number; cloaked?: boolean;
+  titanId: TitanId; titanMeter: number; titan: TitanUnit | null; inTitan: boolean; titanHeld: boolean;
+  titanAmmo: number; titanNextShot: number; titanReloadUntil: number;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
@@ -346,6 +374,7 @@ function newFighter(id: number, name: string): Fighter {
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
+    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0,
   };
 }
 
@@ -357,7 +386,7 @@ export function weaponStats(f: Fighter, id: number) {
 export function equipAttachments(f: Fighter, att: Attachments) {
   f.attachments = att; f.ammo = WEAPONS.map((_, i) => weaponStats(f, i)!.mag);
 }
-export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "gallery"): Game {
+export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "exoplanet"): Game {
   const g: Game = {
     time: 0, boxes: mapBoxes(mapId), fighters: [], tracers: [], rockets: [], explosions: [], grenades: [], feed: [], over: null,
     hitMarkerAt: -1, damageAt: -1, spawns: mapSpawns(mapId), mode, mapId, outbox: [],
@@ -383,6 +412,7 @@ export function resetRound(g: Game, mapId: MapId) {
   g.time = 0; g.over = null; g.feed = []; g.tracers = []; g.rockets = []; g.explosions = []; g.grenades = []; g.outbox = [];
   g.hitMarkerAt = -1; g.damageAt = -1;
   for (const f of g.fighters) {
+    f.titan = null; f.inTitan = false; f.titanMeter = 0;
     f.kills = 0; f.deaths = 0; f.stimReadyAt = 0; f.nextShot = 0; f.triggerHeld = false;
     f.jumpHeld = false; f.jumpsLeft = 1; f.grounded = false; f.wallTime = 0; delete f.goal; f.thinkAt = 0;
     if (f.remote) { f.alive = false; delete f.target; }
@@ -391,7 +421,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -402,6 +432,12 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
   f.sliding = s.sliding === true;
   f.cloaked = s.ck === true;
+  f.titanId = normalizeTitan(s.tt);
+  f.inTitan = s.it === true;
+  if (typeof s.tx === "number" && typeof s.ty === "number" && typeof s.tz === "number") {
+    const landAt = g.time + Math.max(0, Math.min(TUNING.TITAN_DROP_TIME, Number(s.td) || 0));
+    f.titan = { pos: { x: s.tx, y: s.ty, z: s.tz }, yaw: Number(s.tyaw) || 0, hp: Number(s.th) || 0, landAt: f.titan && f.titan.landAt <= landAt ? f.titan.landAt : landAt };
+  } else f.titan = null;
   if (typeof s.s === "string") f.skin = s.s.slice(0, 16);
   f.uid = typeof s.u === "string" && /^[0-9a-f-]{36}$/.test(s.u) ? s.u : undefined;
 }
@@ -415,7 +451,7 @@ export function applyRemoteHit(g: Game, attackerNetId: string, dmg: number) {
   const me = g.fighters[0]!;
   const by = g.fighters.find((f) => f.netId === attackerNetId);
   if (!by || g.over) return;
-  damage(g, me, by, Math.min(dmg, 200));
+  damage(g, me, by, Math.min(dmg, me.inTitan ? 400 : 200));
 }
 
 /** Local player was knocked back by a remote player's impulse grenade. */
@@ -431,13 +467,56 @@ function pushFighter(f: Fighter, v: Vec3) {
 
 /** Killing someone restores some of the killer's health. */
 export function healOnKill(f: Fighter) { if (f.alive) f.hp = Math.min(100, f.hp + TUNING.KILL_HEAL); }
+export function buildTitanOnKill(f: Fighter) { if (!f.titan) f.titanMeter = Math.min(100, f.titanMeter + TUNING.TITAN_KILL_BONUS); }
+
+/** Titan meter full: drop the equipped titan a few metres ahead onto the surface below. */
+export function callTitan(g: Game, f: Fighter) {
+  if (f.titan || f.titanMeter < 100 || !f.alive) return false;
+  const T = TUNING, spec = titanById(f.titanId);
+  const fx = -Math.sin(f.yaw), fz = -Math.cos(f.yaw);
+  const fits = (x: number, z: number, y: number) => !g.boxes.some((b) => x + T.TITAN_RADIUS > b.min.x && x - T.TITAN_RADIUS < b.max.x && z + T.TITAN_RADIUS > b.min.z && z - T.TITAN_RADIUS < b.max.z && y + T.TITAN_HEIGHT > b.min.y && y < b.max.y);
+  const groundAt = (x: number, z: number, top: number) => Math.max(0, ...g.boxes.filter((b) => x > b.min.x - T.TITAN_RADIUS && x < b.max.x + T.TITAN_RADIUS && z > b.min.z - T.TITAN_RADIUS && z < b.max.z + T.TITAN_RADIUS && b.max.y <= top + 0.5).map((b) => b.max.y));
+  let pos: Vec3 = { x: f.pos.x, y: groundAt(f.pos.x, f.pos.z, f.pos.y), z: f.pos.z };
+  for (const d of [8, 6, 4, 2]) {
+    const x = f.pos.x + fx * d, z = f.pos.z + fz * d, y = groundAt(x, z, f.pos.y);
+    if (fits(x, z, y)) { pos = { x, y, z }; break; }
+  }
+  f.titan = { pos, yaw: f.yaw, hp: spec.hp, landAt: g.time + T.TITAN_DROP_TIME };
+  f.titanMeter = 0;
+  g.feed.push({ t: g.time, text: `${f.name} called in ${spec.name}` });
+  return true;
+}
+export function canEmbark(g: Game, f: Fighter) {
+  return !!f.titan && !f.inTitan && f.alive && g.time >= f.titan.landAt && Math.hypot(f.pos.x - f.titan.pos.x, f.pos.z - f.titan.pos.z) <= TUNING.TITAN_EMBARK_DIST && Math.abs(f.pos.y - f.titan.pos.y) < TUNING.TITAN_HEIGHT + 1;
+}
+export function embark(g: Game, f: Fighter) {
+  if (!canEmbark(g, f) || !f.titan) return false;
+  f.inTitan = true; f.pos = { ...f.titan.pos }; f.yaw = f.titan.yaw; f.vel = { x: 0, y: 0, z: 0 };
+  f.grapple = null; f.sliding = false; f.wallNormal = null; f.sprinting = false; f.cloakUntil = 0;
+  const w = titanById(f.titanId).weapon; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5;
+  return true;
+}
+export function disembark(f: Fighter) {
+  if (!f.inTitan || !f.titan) return;
+  f.inTitan = false; f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw;
+  f.pos = { x: f.pos.x, y: f.pos.y + TUNING.TITAN_HEIGHT + 0.1, z: f.pos.z };
+  f.vel = { x: 0, y: TUNING.JUMP_V, z: 0 }; f.grounded = false; f.jumpsLeft = 1;
+}
+/** Titan health hits zero: the pilot is ejected high into the air, unhurt. */
+function destroyTitan(g: Game, f: Fighter, by: Fighter | null) {
+  const name = titanById(f.titanId).name;
+  f.inTitan = false; f.titan = null; f.titanMeter = 0;
+  f.vel = { x: 0, y: TUNING.TITAN_EJECT_V, z: 0 }; f.pos.y += TUNING.TITAN_HEIGHT; f.grounded = false; f.jumpsLeft = 1;
+  g.feed.push({ t: g.time, text: by && by !== f ? `${by.name} destroyed ${f.name}'s ${name}` : `${f.name}'s ${name} was destroyed` });
+}
+export const titanWeapon = (f: Fighter) => titanById(f.titanId).weapon;
 
 /** A remote player announced their death. */
 export function applyRemoteDeath(g: Game, victimNetId: string, killerNetId: string | null, weapon: string, myNetId: string) {
   const v = g.fighters.find((f) => f.netId === victimNetId);
   const k = killerNetId === myNetId ? g.fighters[0] : g.fighters.find((f) => f.netId === killerNetId);
   if (v) v.alive = false;
-  if (killerNetId === myNetId && !g.over) { g.fighters[0]!.kills++; healOnKill(g.fighters[0]!); }
+  if (killerNetId === myNetId && !g.over) { g.fighters[0]!.kills++; healOnKill(g.fighters[0]!); buildTitanOnKill(g.fighters[0]!); }
   g.feed.push({ t: g.time, text: k ? `${k.name} ⟶ ${v?.name ?? "?"} (${weapon})` : `${v?.name ?? "?"} fell` });
 }
 
@@ -459,13 +538,14 @@ export function spawn(g: Game, f: Fighter) {
   f.sprinting = false;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
   f.stimHeld = false; f.stimUntil = 0; f.cloakUntil = 0; f.scanUntil = 0;
+  if (f.inTitan) { f.inTitan = false; f.titan = null; }
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
 
-export function fighterHeight(f: Fighter) { return f.sliding ? TUNING.SLIDE_HEIGHT : TUNING.HEIGHT; }
+export function fighterHeight(f: Fighter) { return f.inTitan ? TUNING.TITAN_HEIGHT : f.sliding ? TUNING.SLIDE_HEIGHT : TUNING.HEIGHT; }
+export function fighterRadius(f: Fighter) { return f.inTitan ? TUNING.TITAN_RADIUS : TUNING.RADIUS; }
 
-function overlaps(p: Vec3, bx: Box, height = TUNING.HEIGHT) {
-  const r = TUNING.RADIUS;
+function overlaps(p: Vec3, bx: Box, height = TUNING.HEIGHT, r = TUNING.RADIUS) {
   return p.x + r > bx.min.x && p.x - r < bx.max.x && p.z + r > bx.min.z && p.z - r < bx.max.z &&
     p.y + height > bx.min.y && p.y < bx.max.y;
 }
@@ -475,13 +555,13 @@ function moveAxis(g: Game, f: Fighter, axis: "x" | "y" | "z", d: number): number
   f.pos[axis] += d;
   let hit = 0;
   for (const bx of g.boxes) {
-    if (!overlaps(f.pos, bx, fighterHeight(f))) continue;
-    // step-up for small ledges when moving horizontally
-    if (axis !== "y" && bx.max.y - f.pos.y <= 0.45 && f.grounded) {
+    if (!overlaps(f.pos, bx, fighterHeight(f), fighterRadius(f))) continue;
+    // step-up for small ledges when moving horizontally (titans step over low cover)
+    if (axis !== "y" && bx.max.y - f.pos.y <= (f.inTitan ? 1.3 : 0.45) && f.grounded) {
       const old = f.pos.y; f.pos.y = bx.max.y;
-      if (g.boxes.some((o) => overlaps(f.pos, o, fighterHeight(f)))) f.pos.y = old; else continue;
+      if (g.boxes.some((o) => overlaps(f.pos, o, fighterHeight(f), fighterRadius(f)))) f.pos.y = old; else continue;
     }
-    const r = axis === "y" ? 0 : TUNING.RADIUS;
+    const r = axis === "y" ? 0 : fighterRadius(f);
     if (d > 0) { f.pos[axis] = bx.min[axis] - (axis === "y" ? fighterHeight(f) : r) - 1e-4; hit = -1; }
     else { f.pos[axis] = bx.max[axis] + r + 1e-4; hit = 1; }
   }
@@ -490,6 +570,14 @@ function moveAxis(g: Game, f: Fighter, axis: "x" | "y" | "z", d: number): number
 
 export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   const T = TUNING;
+  const titanPressed = !!inp.titan && !f.titanHeld; f.titanHeld = !!inp.titan;
+  if (f.alive && !f.titan) f.titanMeter = Math.min(100, f.titanMeter + dt * 100 / T.TITAN_BUILD_TIME);
+  if (f.alive && titanPressed) {
+    if (f.inTitan) disembark(f);
+    else if (canEmbark(g, f)) embark(g, f);
+    else if (!f.titan) callTitan(g, f);
+  }
+  if (f.inTitan) { stepTitan(g, f, inp, dt); return; }
   const gadgetHeld = !!(inp.gadget ?? inp.grapple);
   const stimPressed = gadgetHeld && !f.stimHeld; f.stimHeld = gadgetHeld;
   if (f.alive && f.gadget === "stim" && stimPressed && g.time >= f.stimReadyAt) {
@@ -636,7 +724,31 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   }
 }
 
-export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + (f.sliding ? TUNING.SLIDE_EYE : TUNING.EYE), z: f.pos.z }; }
+/** Piloting a titan: slow heavy walk, no jumps, wall-runs or gadgets; fires the chassis weapon. */
+function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
+  const spec = titanById(f.titanId), w = spec.weapon;
+  const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
+  let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
+  const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
+  const speed = spec.speed * (inp.sprint && inp.fwd > 0 ? 1.4 : 1);
+  const k = 1 - Math.exp(-6 * dt);
+  f.vel.x += (wx * speed - f.vel.x) * k; f.vel.z += (wz * speed - f.vel.z) * k;
+  f.vel.y -= TUNING.GRAVITY * dt;
+  moveAxis(g, f, "x", f.vel.x * dt); moveAxis(g, f, "z", f.vel.z * dt);
+  const prevVy = f.vel.y, hy = moveAxis(g, f, "y", f.vel.y * dt);
+  f.grounded = hy === 1 && prevVy <= 0; if (hy !== 0) f.vel.y = 0;
+  if (f.titan) { f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw; }
+  if (f.pos.y < -20) killFighter(g, f, null);
+  if (f.titanReloadUntil && g.time >= f.titanReloadUntil) { f.titanAmmo = w.mag; f.titanReloadUntil = 0; }
+  if (inp.reload && !f.titanReloadUntil && f.titanAmmo < w.mag) f.titanReloadUntil = g.time + w.reload;
+  const canFire = inp.fire && (w.auto || !f.triggerHeld); f.triggerHeld = inp.fire;
+  if (canFire && !f.titanReloadUntil && g.time >= f.titanNextShot) {
+    if (f.titanAmmo <= 0) f.titanReloadUntil = g.time + w.reload;
+    else { f.titanAmmo--; f.titanNextShot = g.time + 60 / w.rpm; fire(g, f, w, -2); if (f.titanAmmo <= 0) f.titanReloadUntil = g.time + w.reload; }
+  }
+}
+
+export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + (f.inTitan ? TUNING.TITAN_EYE : f.sliding ? TUNING.SLIDE_EYE : TUNING.EYE), z: f.pos.z }; }
 export function aimDir(f: Fighter): Vec3 {
   const pitch = Math.max(-1.5, Math.min(1.5, f.pitch + f.recoil.pitch)), yaw = f.yaw + f.recoil.yaw;
   const cp = Math.cos(pitch);
@@ -661,7 +773,7 @@ export function rayWorld(g: Game, o: Vec3, d: Vec3, max: number) {
   return t;
 }
 
-function fire(g: Game, f: Fighter, w: Weapon) {
+function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
   const o = eye(f), base = aimDir(f);
   if (w.rocket) {
     g.rockets.push({ pos: { ...o }, dir: base, by: f, weapon: f.weapon, remaining: w.range });
@@ -680,15 +792,15 @@ function fire(g: Game, f: Fighter, w: Weapon) {
     let t = w.pierce ? w.range : rayWorld(g, o, d, w.range), target: Fighter | null = null, head = false;
     for (const e of g.fighters) {
       if (e === f || !e.alive) continue;
-      const r = TUNING.RADIUS;
+      const r = fighterRadius(e);
       const h = rayBox(o, d, { x: e.pos.x - r, y: e.pos.y, z: e.pos.z - r }, { x: e.pos.x + r, y: e.pos.y + fighterHeight(e), z: e.pos.z + r });
-      if (h < t) { t = h; target = e; head = o.y + d.y * h > e.pos.y + 1.45; }
+      if (h < t) { t = h; target = e; head = !e.inTitan && o.y + d.y * h > e.pos.y + 1.45; }
     }
     const to = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
     if (p === 0 && !w.melee) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
     if (target) {
       const falloff = w.cls !== "Sniper rifle" && !w.pierce && t > w.range * 0.5 ? 0.7 : 1;
-      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? 1.5 : 1));
+      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? 1.5 : 1), weaponId);
     }
   }
 }
@@ -703,6 +815,13 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
     const t = (target.dmgTaken ??= {});
     t[by.netId] = (t[by.netId] ?? 0) + Math.max(0, Math.min(amt, target.hp));
   }
+  if (target.inTitan && target.titan) {
+    target.titan.hp -= amt;
+    if (by.id === 0) g.hitMarkerAt = g.time;
+    if (target.id === 0) g.damageAt = g.time;
+    if (target.titan.hp <= 0) destroyTitan(g, target, by);
+    return;
+  }
   target.hp -= amt;
   if (by.id === 0) g.hitMarkerAt = g.time;
   if (target.id === 0) g.damageAt = g.time;
@@ -710,7 +829,7 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
 }
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapon ?? 0) {
-  const weaponName = weapon === -1 ? "Impulse" : WEAPONS[weapon]?.name ?? "";
+  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : WEAPONS[weapon]?.name ?? "";
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this
@@ -719,7 +838,7 @@ function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapo
     g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${weaponName})` : `${f.name} fell` });
     return;
   }
-  if (by) { by.kills++; if (by !== f) healOnKill(by); g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})` }); }
+  if (by) { by.kills++; if (by !== f) { healOnKill(by); buildTitanOnKill(by); } g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})` }); }
   else g.feed.push({ t: g.time, text: `${f.name} fell` });
   if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
 }
@@ -817,7 +936,8 @@ export function stepRockets(g: Game, dt: number) {
     let direct: Fighter | null = null;
     for (const f of g.fighters) {
       if (f === r.by || !f.alive) continue;
-      const h = rayBox(r.pos, r.dir, { x: f.pos.x - TUNING.RADIUS, y: f.pos.y, z: f.pos.z - TUNING.RADIUS }, { x: f.pos.x + TUNING.RADIUS, y: f.pos.y + fighterHeight(f), z: f.pos.z + TUNING.RADIUS });
+      const fr = fighterRadius(f);
+      const h = rayBox(r.pos, r.dir, { x: f.pos.x - fr, y: f.pos.y, z: f.pos.z - fr }, { x: f.pos.x + fr, y: f.pos.y + fighterHeight(f), z: f.pos.z + fr });
       if (h < distance) { distance = h; direct = f; }
     }
     // Keep the blast just outside the struck surface so cover checks start in open space.
@@ -836,7 +956,7 @@ export function stepRockets(g: Game, dt: number) {
       const amount = f === direct ? w.damage : w.damage * (1 - d / w.rocket.radius);
       const self = f === r.by;
       damage(g, f, r.by, amount * (self ? TUNING.ROCKET_SELF_DAMAGE : 1), r.weapon);
-      if (self && f.alive) {
+      if (self && f.alive && !f.inTitan) {
         const impulse = TUNING.ROCKET_JUMP_IMPULSE * (1 - d / w.rocket.radius);
         const length = Math.max(d, 0.001);
         f.vel.x += delta.x / length * impulse;
