@@ -2,7 +2,7 @@
 import * as S from "./sound";
 import { WEAPONS, titanWeapon, type Game, type Fighter } from "./sim";
 
-type Prev = { shots: number; jumps: number; dbl: number; x: number; z: number; t: number; nextShot: number; titanNextShot: number; titanDash: number; jumpsLeft: number; grounded: boolean; alive: boolean; reload: number; landAt: number; ability: number; step: number; gadgetReady: number; stim: number };
+type Prev = { shots: number; jumps: number; dbl: number; x: number; y: number; z: number; t: number; nextShot: number; titanNextShot: number; titanDash: number; jumpsLeft: number; grounded: boolean; alive: boolean; reload: number; landAt: number; ability: number; step: number; gadgetReady: number; stim: number };
 export function createAudioWatcher() {
   const prev = new Map<number, Prev>();
   const heard = new WeakSet<object>();
@@ -12,14 +12,15 @@ export function createAudioWatcher() {
     g.fighters.forEach((f: Fighter) => {
       const d = f === me ? 0 : Math.hypot(f.pos.x - me.pos.x, f.pos.y - me.pos.y, f.pos.z - me.pos.z);
       const p = prev.get(f.id);
-      const now: Prev = { shots: f.shots, jumps: f.jumps, dbl: f.dblJumps, x: f.pos.x, z: f.pos.z, t: g.time, nextShot: f.nextShot, titanNextShot: f.titanNextShot, titanDash: f.titanDash, jumpsLeft: f.jumpsLeft, grounded: f.grounded, alive: f.alive, reload: f.reloadUntil, landAt: f.titan?.landAt ?? -1, ability: f.titanAbilityReadyAt, step: p?.step ?? 0, gadgetReady: f.stimReadyAt, stim: f.grappleReadyAt };
+      const now: Prev = { shots: f.shots, jumps: f.jumps, dbl: f.dblJumps, x: f.pos.x, y: f.pos.y, z: f.pos.z, t: g.time, nextShot: f.nextShot, titanNextShot: f.titanNextShot, titanDash: f.titanDash, jumpsLeft: f.jumpsLeft, grounded: f.grounded, alive: f.alive, reload: f.reloadUntil, landAt: f.titan?.landAt ?? -1, ability: f.titanAbilityReadyAt, step: p?.step ?? 0, gadgetReady: f.stimReadyAt, stim: f.grappleReadyAt };
       if (p) {
         if (f.shots > p.shots && d < 150) { if (f.inTitan) S.titanShot(titanWeapon(f).cls, d); else S.shot(WEAPONS[f.weapon]?.cls ?? "", d); }
         if (f.alive && !f.inTitan && d < 40) { if (f.dblJumps > p.dbl) S.doubleJump(d); else if (f.jumps > p.jumps) S.jump(d); }
         // footsteps from ground speed (position delta so remote players work too)
         const dt = g.time - p.t, v = dt > 0 ? Math.hypot(f.pos.x - p.x, f.pos.z - p.z) / dt : 0;
-        if (f.grounded !== false && f.alive && v > 2 && v < 40 && f.pos.y - (f.target?.y ?? f.pos.y) < 0.5 && d < 35) {
-          now.step = p.step + v * dt; if (now.step > (f.inTitan ? 3.2 : 2.4)) { now.step = 0; if (f === me ? f.grounded : Math.abs(f.vel.y) < 0.5 || f.remote) S.footstep(f.inTitan, d); }
+        const onGround = f.remote ? dt > 0 && Math.abs(f.pos.y - p.y) / dt < 1.5 : f.grounded;
+        if (onGround && f.alive && v > 2 && v < 40 && d < 35) {
+          now.step = p.step + v * dt; if (now.step > (f.inTitan ? 3.2 : 2.4)) { now.step = 0; S.footstep(f.inTitan, d); }
         }
         if (f.titanAbilityReadyAt > p.ability && d < 80) (f.titanId === "ion" ? S.laser : f.titanId === "legion" ? S.shield : S.phase)();
         if (f === me) {
