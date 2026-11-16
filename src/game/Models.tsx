@@ -202,12 +202,12 @@ export function PilotFigure({ body, visor, armed = true, shadows = true }: { bod
       {/* belt */}
       <mesh position={[0, 0.98, 0]}><boxGeometry args={[0.42, 0.1, 0.26]} /><Metal c="#1b1d20" /></mesh>
       {/* legs with knee pads and boots */}
-      {[-0.11, 0.11].map((x) => <group key={x}>
+      {[-0.11, 0.11].map((x) => <group key={x} name={x < 0 ? "legL" : "legR"} position={[0, 0.95, 0]}><group position={[0, -0.95, 0]}>
         <mesh position={[x, 0.7, 0]} castShadow={shadows}><boxGeometry args={[0.16, 0.5, 0.18]} /><Metal c={body} /></mesh>
         <mesh position={[x, 0.45, -0.09]}><boxGeometry args={[0.14, 0.12, 0.05]} /><Metal c={mid} /></mesh>
         <mesh position={[x, 0.24, 0.0]} castShadow={shadows}><boxGeometry args={[0.14, 0.42, 0.16]} /><Metal c={dark} /></mesh>
         <mesh position={[x, 0.04, -0.04]}><boxGeometry args={[0.16, 0.08, 0.28]} /><Metal c="#15171a" /></mesh>
-      </group>)}
+      </group></group>)}
       {/* arms forward holding a weapon */}
       <mesh position={[0.28, 1.22, -0.14]} rotation={[0.9, 0, -0.2]} castShadow={shadows}><boxGeometry args={[0.11, 0.42, 0.11]} /><Metal c={body} /></mesh>
       <mesh position={[-0.24, 1.22, -0.2]} rotation={[1.1, 0, 0.5]} castShadow={shadows}><boxGeometry args={[0.11, 0.42, 0.11]} /><Metal c={body} /></mesh>
@@ -217,4 +217,14 @@ export function PilotFigure({ body, visor, armed = true, shadows = true }: { bod
       </group>}
     </group>
   );
+}
+
+/** Pilot run cycle: legs swing from the hips, torso bobs. speed01 is 0 standing to 1 at full sprint; air tucks the legs. */
+export function animatePilot(m: THREE.Object3D, phase: number, speed01: number, airborne: boolean) {
+  const l = m.getObjectByName("legL"), r = m.getObjectByName("legR");
+  const a = airborne ? 0.5 : Math.sin(phase) * 0.8 * speed01;
+  if (l) l.rotation.x = airborne ? -0.6 : a;
+  if (r) r.rotation.x = airborne ? 0.3 : -a;
+  m.position.y = airborne ? 0 : Math.abs(Math.cos(phase)) * 0.05 * speed01;
+  m.rotation.x = -0.12 * speed01;
 }

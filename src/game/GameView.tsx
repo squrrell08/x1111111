@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, accountWeaponAvailable, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { applyAttachments, ATTACHMENTS, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
 import { SKINS, skinById, equipSkin, type Wallet } from "./economy";
-import { TitanMesh, TitanArms, PilotFigure, PilotHands, titanScale, animateTitan } from "./Models";
+import { TitanMesh, TitanArms, PilotFigure, PilotHands, titanScale, animateTitan, animatePilot } from "./Models";
 import { createAudioWatcher } from "./gameAudio";
 import { setVolume, unlockAudio } from "./sound";
 import { PilotHud, TitanHud, GADGET_NAMES } from "./Hud";
@@ -164,7 +164,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       }
       const m = bots.current[i]; if (!m) return;
       m.visible = f.alive && !f.inTitan; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
-      m.scale.y = f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1;
+      const PS = 1.15; // remote pilots render slightly larger so they read better at range
+      m.scale.set(PS, PS * (f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1), PS);
+      const pw = (pilotWalk.current[i] ??= { x: f.pos.x, z: f.pos.z, phase: 0, speed: 0 });
+      const spd = Math.hypot(f.pos.x - pw.x, f.pos.z - pw.z) / Math.max(dt, 1e-3); pw.x = f.pos.x; pw.z = f.pos.z;
+      pw.speed += (Math.min(1, spd / 10) - pw.speed) * Math.min(1, dt * 10); pw.phase += dt * (6 + spd * 0.9) * (pw.speed > 0.05 ? 1 : 0);
+      const fig = m.children[0]; if (fig) animatePilot(fig, pw.phase, f.sliding ? 0 : pw.speed, !f.onGround && !f.wallRun);
       // cloak hides the body behind a faint shimmer; an active scan shows enemies through walls
       const cloaked = isCloaked(g, f), scanned = scannedBy(g, p, f);
       m.children.forEach((c, ci) => { c.visible = ci < 3 ? !cloaked : ci === 3 ? cloaked && !scanned : scanned; });

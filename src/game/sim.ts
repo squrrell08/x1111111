@@ -394,7 +394,7 @@ export type Grenade = { pos: Vec3; vel: Vec3; by: Fighter; explodeAt: number };
 export type Game = {
   time: number; boxes: Box[]; fighters: Fighter[]; tracers: Hit[];
   rockets: Rocket[]; explosions: Explosion[]; grenades: Grenade[];
-  feed: { t: number; text: string }[]; over: null | { winners: string[]; reason: string };
+  feed: { t: number; text: string; killer?: string; victim?: string; weapon?: string }[]; over: null | { winners: string[]; reason: string };
   hitMarkerAt: number; damageAt: number; spawns: Vec3[];
   mode: "bots" | "online";
   mapId: MapId;
@@ -591,7 +591,7 @@ export function applyRemoteDeath(g: Game, victimNetId: string, killerNetId: stri
   const k = killerNetId === myNetId ? g.fighters[0] : g.fighters.find((f) => f.netId === killerNetId);
   if (v) v.alive = false;
   if (killerNetId === myNetId && !g.over) { g.fighters[0]!.kills++; healOnKill(g.fighters[0]!); buildTitanOnKill(g.fighters[0]!); }
-  g.feed.push({ t: g.time, text: k ? `${k.name} ⟶ ${v?.name ?? "?"} (${weapon})` : `${v?.name ?? "?"} fell` });
+  g.feed.push({ t: g.time, text: k ? `${k.name} ⟶ ${v?.name ?? "?"} (${weapon})` : `${v?.name ?? "?"} fell`, ...(k ? { killer: k.name, victim: v?.name ?? "?", weapon } : {}) });
 }
 
 function dist2(a: Vec3, c: Vec3) { return (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; }
@@ -929,10 +929,10 @@ function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapo
     // each client owns its own death; the killer credits itself when it hears this
     g.outbox.push({ type: "death", killer: by?.netId ?? null, weapon: by ? weaponName : "", dmg: { ...(f.dmgTaken ?? {}) } });
     f.dmgTaken = {};
-    g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${weaponName})` : `${f.name} fell` });
+    g.feed.push({ t: g.time, text: by ? `${by.name} ⟶ ${f.name} (${weaponName})` : `${f.name} fell`, ...(by ? { killer: by.name, victim: f.name, weapon: weaponName } : {}) });
     return;
   }
-  if (by) { by.kills++; if (by !== f) { healOnKill(by); buildTitanOnKill(by); } g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})` }); }
+  if (by) { by.kills++; if (by !== f) { healOnKill(by); buildTitanOnKill(by); } g.feed.push({ t: g.time, text: `${by.name} ⟶ ${f.name} (${weaponName})`, killer: by.name, victim: f.name, weapon: weaponName }); }
   else g.feed.push({ t: g.time, text: `${f.name} fell` });
   if (by && by.kills >= TUNING.KILLS_TO_WIN) endMatch(g, "Kill limit reached");
 }
