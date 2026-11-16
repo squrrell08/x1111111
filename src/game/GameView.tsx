@@ -119,6 +119,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const eyeHeight = useRef(TUNING.EYE);
   const titans = useRef<(THREE.Group | null)[]>([]);
   const titanArm = useRef<THREE.Group>(null);
+  const pilotWalk = useRef<{ x: number; y: number; z: number; phase: number; speed: number }[]>([]);
   const walk = useRef<{ x: number; z: number; phase: number; speed: number }[]>([]);
   const audio = useMemo(() => createAudioWatcher(), []);
   useEffect(() => { setVolume(settings.volume); }, [settings.volume]);
@@ -166,10 +167,11 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       m.visible = f.alive && !f.inTitan; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
       const PS = 1.15; // remote pilots render slightly larger so they read better at range
       m.scale.set(PS, PS * (f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1), PS);
-      const pw = (pilotWalk.current[i] ??= { x: f.pos.x, z: f.pos.z, phase: 0, speed: 0 });
+      const pw = (pilotWalk.current[i] ??= { x: f.pos.x, y: f.pos.y, z: f.pos.z, phase: 0, speed: 0 });
+      const vy = (f.pos.y - pw.y) / Math.max(dt, 1e-3); pw.y = f.pos.y;
       const spd = Math.hypot(f.pos.x - pw.x, f.pos.z - pw.z) / Math.max(dt, 1e-3); pw.x = f.pos.x; pw.z = f.pos.z;
       pw.speed += (Math.min(1, spd / 10) - pw.speed) * Math.min(1, dt * 10); pw.phase += dt * (6 + spd * 0.9) * (pw.speed > 0.05 ? 1 : 0);
-      const fig = m.children[0]; if (fig) animatePilot(fig, pw.phase, f.sliding ? 0 : pw.speed, !f.onGround && !f.wallRun);
+      const fig = m.children[0]; if (fig) animatePilot(fig, pw.phase, f.sliding ? 0 : pw.speed, f.remote ? Math.abs(vy) > 2 && !f.wallNormal : !f.grounded && !f.wallNormal);
       // cloak hides the body behind a faint shimmer; an active scan shows enemies through walls
       const cloaked = isCloaked(g, f), scanned = scannedBy(g, p, f);
       m.children.forEach((c, ci) => { c.visible = ci < 3 ? !cloaked : ci === 3 ? cloaked && !scanned : scanned; });
