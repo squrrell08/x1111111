@@ -555,7 +555,7 @@ import { applyRemoteHit as applyRemoteHitT } from "./sim";
 
 import { createGame as cgD, step as st2, callTitan as ctD, embark as emD } from "./sim";
 describe("titan dash", () => {
-  it("Space dashes, spends a charge, two charges max", () => {
+  it("Space dashes, spends a charge, three charges max", () => {
     const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100;
     const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
     ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; expect(emD(g, p)).toBe(true);
@@ -565,5 +565,33 @@ describe("titan dash", () => {
     expect(p.titanDash).toBeLessThan(TUNING.TITAN_DASH_CHARGES);
     st2(g, { ...idle, fwd: 1, jump: true }, 1 / 60); // holding Space doesn't dash again
     expect(p.titanDash).toBeGreaterThan(TUNING.TITAN_DASH_CHARGES - 1.01);
+  });
+});
+
+import { titanDamageScale as tds } from "./sim";
+describe("titan abilities", () => {
+  const board = (id: "ion" | "legion" | "ronin") => {
+    const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100; p.titanId = id;
+    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; emD(g, p); return { g, p };
+  };
+  const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+  it("titans get three dashes", () => { expect(TUNING.TITAN_DASH_CHARGES).toBe(3); expect(board("ion").p.titanDash).toBe(3); });
+  it("Bulwark's Gun Shield cuts damage to 25% for 5 s, then 14 s cooldown", () => {
+    const { g, p } = board("legion");
+    st2(g, { ...idle, gadget: true }, 1 / 60);
+    expect(tds(g, p)).toBe(0.25);
+    expect(p.titanAbilityReadyAt - g.time).toBeCloseTo(14, 1);
+    g.time += 5.1; expect(tds(g, p)).toBe(1);
+  });
+  it("Wraith's Phase Dash makes it untouchable and lunges", () => {
+    const { g, p } = board("ronin");
+    st2(g, { ...idle, fwd: 1, gadget: true }, 1 / 60);
+    expect(tds(g, p)).toBe(0); expect(Math.hypot(p.vel.x, p.vel.z)).toBeGreaterThan(30);
+  });
+  it("ability can't be reused during cooldown", () => {
+    const { g, p } = board("ion");
+    st2(g, { ...idle, gadget: true }, 1 / 60); const ready = p.titanAbilityReadyAt;
+    st2(g, idle, 1 / 60); st2(g, { ...idle, gadget: true }, 1 / 60);
+    expect(p.titanAbilityReadyAt).toBe(ready);
   });
 });
