@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, TITANS, titanById, titanWeapon, canEmbark, type TitanId, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
-import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
+import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, accountWeaponAvailable, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { applyAttachments, ATTACHMENTS, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
 import { SKINS, skinById, equipSkin, type Wallet } from "./economy";
 import { TitanMesh, TitanArms, PilotFigure, PilotHands, titanScale, animateTitan } from "./Models";
@@ -345,23 +345,24 @@ export default function GameView() {
   const loadProfile = async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { applyProfile(null); setIsAdmin(false); return; }
-    void supabase.rpc("is_admin").then(({ data: a }) => setIsAdmin(a === true));
+    const { data: admin } = await supabase.rpc("is_admin");
+    setIsAdmin(admin === true);
     const { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
-    applyProfile(data ? profileFromRow(data) : null);
+    applyProfile(data ? profileFromRow(data, admin === true) : null);
   };
   const savePlayer = async (over: { name?: string; equipped?: string; loadout?: Loadout; gadget?: Gadget }) => {
     if (!profile) return;
     const { data } = await supabase.rpc("save_player", { _display_name: over.name ?? name, _equipped: over.equipped ?? wallet.equipped, _loadout: over.loadout ?? loadout, _gadget: over.gadget ?? settings.gadget });
-    if (data) setProfile(profileFromRow(data));
+    if (data) applyProfile(profileFromRow(data, isAdmin));
   };
   const setAttachment = async (weapon: number, slot: string, id: string | null) => {
-    if (!profile) return;
+    if (!profile || !accountWeaponAvailable(weapon, isAdmin)) return;
     // one attachment per weapon: picking one replaces whatever was there
     const cur: Record<string, string> = id ? { [slot]: id } : {};
     const next: Attachments = { ...profile.attachments, [weapon]: cur };
     setProfile({ ...profile, attachments: next });
     const { data } = await supabase.rpc("save_attachments", { _att: next });
-    if (data) setProfile(profileFromRow(data));
+    if (data) applyProfile(profileFromRow(data, isAdmin));
   };
   const submitAuth = async () => {
     const err = usernameError(authUser); if (err) { setAuthMsg(err); return; }
@@ -484,7 +485,7 @@ export default function GameView() {
   const lock = () => { unlockAudio(); wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
   const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
-    if (!profile) return;
+    if (!profile || !accountWeaponAvailable(id, isAdmin)) return;
     const next = normalizeLoadout({ ...loadout, [slot]: id });
     setLoadout(next); void savePlayer({ loadout: next });
   };
@@ -682,7 +683,7 @@ export default function GameView() {
                             ? GADGETS.map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
                                 onClick={() => { setSettings({ ...settings, gadget: gd }); void savePlayer({ gadget: gd }); }}
                                 className={`border px-3 py-1.5 font-display text-sm uppercase ${settings.gadget === gd ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>{gadgetName(gd)}</button>)
-                            : SLOT_WEAPONS[row.key as keyof Loadout].map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
+                            : SLOT_WEAPONS[row.key as keyof Loadout].filter((id) => accountWeaponAvailable(id, isAdmin)).map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
                                 onClick={() => selectWeapon(row.key as keyof Loadout, id)}
                                 className={`border px-3 py-1.5 text-left ${row.weapon === id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
                                 <span className="block font-display text-sm uppercase">{WEAPONS[id]!.name}</span><span className="block text-[10px] opacity-80">{WEAPONS[id]!.cls}</span></button>)}

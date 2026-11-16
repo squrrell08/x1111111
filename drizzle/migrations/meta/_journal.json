@@ -71,6 +71,13 @@
       "when": 1794850800188,
       "tag": "0009_unlock_everything",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794854681187,
+      "tag": "0010_admin_only_railgun",
+      "breakpoints": true
     }
   ]
 }
