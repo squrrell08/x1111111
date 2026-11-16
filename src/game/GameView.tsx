@@ -2,11 +2,11 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
-import { ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentById, type Attachments } from "./attachments";
+import { applyAttachments, ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentById, type Attachments } from "./attachments";
 import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, type Wallet } from "./economy";
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
@@ -501,7 +501,7 @@ export default function GameView() {
             </div>}
           </div>
           <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {w.mag}</span></>}</div>
+            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {weaponStats(p, p.weapon)?.mag ?? w.mag}</span></>}</div>
             <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
             <div className="mt-2 flex flex-wrap justify-end gap-3" aria-label="Equipped weapons">
               {LOADOUT_SLOTS.map((slot, i) => <span key={slot} className={`border-b-2 py-1 text-xs ${p.weapon === p.loadout[slot] ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{i + 1} · {WEAPONS[p.loadout[slot]]?.name}</span>)}
@@ -598,7 +598,7 @@ export default function GameView() {
               const level = profile?.level ?? 1;
               const gadgetName = (gd: Gadget) => gd === "grapple" ? "Grapple" : gd === "stim" ? "Stim" : "None";
               const gadgetDesc = (gd: Gadget) => gd === "grapple" ? "32 m range · 1.2s cooldown" : gd === "stim" ? `Full health · +${Math.round((TUNING.STIM_SPEED_MULTIPLIER - 1) * 100)}% speed · ${TUNING.STIM_COOLDOWN}s cooldown` : "Empty slot";
-              const statLine = (id: number) => { const wp = WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}`; };
+              const statLine = (id: number) => { const wp = profile ? applyAttachments(WEAPONS[id]!, profile.attachments[id]) : WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}`; };
               const rows: { key: string; label: string; title: string; sub: string; weapon?: number }[] = [
                 ...LOADOUT_SLOTS.map((slot) => ({ key: slot, label: slot, title: WEAPONS[loadout[slot]]!.name, sub: statLine(loadout[slot]), weapon: loadout[slot] })),
                 { key: "gadget", label: "gadget", title: gadgetName(settings.gadget), sub: gadgetDesc(settings.gadget) },

@@ -44,3 +44,4 @@ use the editor.
 - Dev-only window.__game exposes state, map(id), weapon(id), finishRound() and sim(seconds) for reproducible arena and weapon checks; production never installs these hooks.
 - Online play uses four fixed public lobbies (LOBBY1-4); the coordinator reports population/map/status through `lobby_heartbeat`, the menu reads `list_lobbies`. Admin tools go through has_role-checked RPCs only.
 - Account XP/levels and level-locked unlocks (skins, rail gun) live in pure `src/game/progression.ts`; the backend credits XP in `report_death` and re-checks unlocks in `save_player` so clients can't equip locked items.
+- Weapon attachments live in pure `src/game/attachments.ts` and are applied via `weaponStats()` in the simulation; the backend `save_attachments` re-checks unlock levels, and `claim_win` credits win XP.
