@@ -13,7 +13,7 @@ function setup(weapon = 0) {
 describe("consistent gun recoil", () => {
   it("gives every gun a different fixed pattern and keeps the knife recoil-free", () => {
     const guns = WEAPONS.map((w, id) => w.melee ? null : RECOIL_PATTERNS[id]).filter(Boolean);
-    expect(guns).toHaveLength(9);
+    expect(guns).toHaveLength(10);
     expect(new Set(guns.map((p) => JSON.stringify(p))).size).toBe(10);
     expect(RECOIL_PATTERNS[3]).toEqual([]);
     expect(recoilKick(0, 0).pitch).toBeCloseTo(0.7 * RECOIL_SCALE * Math.PI / 180);
