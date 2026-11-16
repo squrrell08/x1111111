@@ -58,3 +58,7 @@ export function applyAttachments(w: Weapon, att: WeaponAttachments | undefined):
   }
   return { ...w, spread: w.spread * spread, mag: Math.round(w.mag * mag), reload: +(w.reload * reload).toFixed(2), recoilMul: w.pierce && att?.mag === "extmag" ? 0 : recoil };
 }
+
+/** Description adjusted for weapon-specific effects. */
+export const attachmentDesc = (w: Weapon | undefined, a: Attachment) =>
+  a.id === "extmag" && w?.pierce ? `${RAIL_EXTMAG} rounds · no recoil` : a.id === "extmag" && w?.rocket ? `${ROCKET_EXTMAG} rockets` : a.desc;
