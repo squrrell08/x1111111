@@ -427,7 +427,7 @@ const FOUNDRY_SPAWNS: Vec3[] = [
 const EXO_SPAWNS: Vec3[] = [
   { x: -36, y: 0, z: -60 }, { x: 20, y: 0, z: -40 }, { x: 54, y: 0, z: -30 }, { x: -58, y: 4, z: -40 },
   { x: 28, y: 0, z: 8 }, { x: -58, y: 4, z: 30 }, { x: 54, y: 0, z: 14 }, { x: -32, y: 0, z: 62 },
-  { x: 40, y: 0, z: 80 }, { x: -6, y: 0, z: 86 }, { x: 9, y: 0, z: 0 }, { x: -28, y: 0, z: 20 },
+  { x: 40, y: 0, z: 80 }, { x: -6, y: 0, z: 86 }, { x: 4, y: 0, z: 4 }, { x: -28, y: 0, z: 20 },
 ];
 function mapSpawns(map: MapId) { return map === "exoplanet" ? EXO_SPAWNS : map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
 
