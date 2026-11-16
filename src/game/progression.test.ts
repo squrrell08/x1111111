@@ -25,3 +25,12 @@ describe("leveling", () => {
     expect(normalizeLoadout({ primary: RAILGUN, secondary: 1, melee: 3 }, 50).primary).toBe(RAILGUN);
   });
 });
+
+import { XP_PER_ASSIST } from "./progression";
+import { ATTACHMENTS } from "./attachments";
+describe("xp and attachment unlocks", () => {
+  it("an assist is 25 XP", () => expect(XP_PER_ASSIST).toBe(25));
+  it("every attachment unlocks between levels 1 and 9", () => {
+    for (const a of ATTACHMENTS) { expect(a.level).toBeGreaterThanOrEqual(1); expect(a.level).toBeLessThanOrEqual(9); }
+  });
+});

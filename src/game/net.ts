@@ -77,7 +77,11 @@ export class NetSession {
         if (payload.round === this.match.id && payload.target === this.myId) applyRemoteHit(this.getGame(), payload.from, payload.dmg);
       })
       .on("broadcast", { event: "death" }, ({ payload }) => {
-        if (payload.round === this.match.id) applyRemoteDeath(this.getGame(), payload.from, payload.killer, payload.weapon, this.myId);
+        if (payload.round !== this.match.id) return;
+        applyRemoteDeath(this.getGame(), payload.from, payload.killer, payload.weapon, this.myId);
+        // the killer claims its own kill XP; the backend checks the lobby is live with 2+ players
+        if (payload.killer === this.myId && payload.from !== this.myId && this.uid && this.match.status === "live")
+          void supabase.rpc("credit_kill", { _match: this.matchKey });
       })
       .on("broadcast", { event: "vote" }, ({ payload }) => {
         if (payload.round === this.match.id && this.match.status === "ended" && MAP_ROTATION.includes(payload.map)) this.votes[payload.from] = payload.map;

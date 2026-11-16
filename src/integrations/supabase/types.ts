@@ -38,6 +38,27 @@ export type Database = {
         }
         Relationships: []
       }
+      match_kills: {
+        Row: {
+          created_at: string
+          id: number
+          killer: string
+          match_key: string
+        }
+        Insert: {
+          created_at?: string
+          id?: never
+          killer: string
+          match_key: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          killer?: string
+          match_key?: string
+        }
+        Relationships: []
+      }
       match_wins: {
         Row: {
           created_at: string
@@ -244,6 +265,7 @@ export type Database = {
         }
       }
       claim_win: { Args: { _match: string }; Returns: boolean }
+      credit_kill: { Args: { _match: string }; Returns: undefined }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
