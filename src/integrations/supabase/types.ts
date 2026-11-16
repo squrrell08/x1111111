@@ -72,6 +72,7 @@ export type Database = {
           loadout: Json
           owned: string[]
           username: string
+          xp: number
         }
         Insert: {
           assists?: number
@@ -88,6 +89,7 @@ export type Database = {
           loadout?: Json
           owned?: string[]
           username: string
+          xp?: number
         }
         Update: {
           assists?: number
@@ -104,6 +106,7 @@ export type Database = {
           loadout?: Json
           owned?: string[]
           username?: string
+          xp?: number
         }
         Relationships: []
       }
@@ -199,6 +202,7 @@ export type Database = {
           loadout: Json
           owned: string[]
           username: string
+          xp: number
         }
         SetofOptions: {
           from: "*"
@@ -224,6 +228,7 @@ export type Database = {
           loadout: Json
           owned: string[]
           username: string
+          xp: number
         }
         SetofOptions: {
           from: "*"
@@ -262,6 +267,7 @@ export type Database = {
         Returns: undefined
       }
       matchmake: { Args: never; Returns: string }
+      player_level: { Args: { _xp: number }; Returns: number }
       report_death: {
         Args: { _damage: Json; _killer: string; _match: string }
         Returns: undefined
@@ -292,6 +298,7 @@ export type Database = {
           loadout: Json
           owned: string[]
           username: string
+          xp: number
         }
         SetofOptions: {
           from: "*"
@@ -301,6 +308,7 @@ export type Database = {
         }
       }
       skin_price: { Args: { _id: string }; Returns: number }
+      skin_unlock_level: { Args: { _id: string }; Returns: number }
     }
     Enums: {
       app_role: "admin" | "user"
