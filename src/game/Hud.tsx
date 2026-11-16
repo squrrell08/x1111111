@@ -47,9 +47,30 @@ function TopBar({ g, p, timerText, leader, lobbyText }: Omit<Common, "binds">) {
   );
 }
 
-function Feed({ g }: { g: Game }) {
-  return <div className="pointer-events-none absolute right-4 top-4 space-y-1 text-right font-display text-sm uppercase text-hud">
-    {g.feed.slice(-5).map((f, i) => <div key={i} className="hud-skew-r bg-hud-panel/60 px-3 py-0.5">{f.text}</div>)}
+function Feed({ g, p }: { g: Game; p: Fighter }) {
+  return <div className="pointer-events-none absolute right-2 top-24 space-y-1 text-right font-display text-xs uppercase sm:right-4 sm:top-4 sm:text-sm">
+    {g.feed.slice(-5).map((f, i) => {
+      const fade = Math.max(0, Math.min(1, 5 - (g.time - f.t)));
+      const mine = f.killer === p.name || f.victim === p.name;
+      return <div key={`${f.t}-${i}`} style={{ opacity: fade }} className={`hud-skew-r flex items-center justify-end gap-2 px-3 py-0.5 animate-in slide-in-from-right-4 fade-in duration-200 ${mine ? "bg-hud-panel/85 border-r-2 border-hud-accent" : "bg-hud-panel/55"}`}>
+        {f.killer ? <>
+          <span className={f.killer === p.name ? "text-hud-accent" : "text-hud"}>{f.killer}</span>
+          <span className="text-[10px] tracking-wider text-hud/60">[{f.weapon}]</span>
+          <span className={f.victim === p.name ? "text-hud-accent" : "text-hud-warn"}>{f.victim}</span>
+        </> : <span className="text-hud/80">{f.text}</span>}
+      </div>;
+    })}
+  </div>;
+}
+
+/** Centre-screen confirmation when the local player gets a kill, like "KILLED name" in Titanfall 2. */
+function KillBanner({ g, p }: { g: Game; p: Fighter }) {
+  const k = [...g.feed].reverse().find((f) => f.killer === p.name && f.victim !== p.name && g.time - f.t < 2.5);
+  if (!k) return null;
+  const age = g.time - k.t, fade = Math.min(1, (2.5 - age) * 2);
+  return <div key={k.t} style={{ opacity: fade }} className="pointer-events-none absolute left-1/2 top-[58%] -translate-x-1/2 whitespace-nowrap font-display uppercase animate-in zoom-in-125 fade-in duration-150">
+    <span className="mr-2 text-sm tracking-[0.2em] text-hud/80">Killed</span>
+    <span className="text-2xl tracking-wide text-hud-warn drop-shadow">{k.victim}</span>
   </div>;
 }
 
@@ -64,7 +85,7 @@ export function PilotHud({ g, p, binds, timerText, leader, lobbyText }: Common) 
   return (
     <>
       <TopBar g={g} p={p} timerText={timerText} leader={leader} lobbyText={lobbyText} />
-      <Feed g={g} />
+      <Feed g={g} p={p} /><KillBanner g={g} p={p} />
       {/* bottom left: titan meter ring, gadget, health */}
       <div className="pointer-events-none absolute bottom-5 left-5 flex items-end gap-4 font-display text-hud">
         <div className="flex flex-col items-center" aria-label="Titan status">
@@ -115,7 +136,7 @@ export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }:
         <line x1="250" y1="230" x2="750" y2="230" stroke="currentColor" strokeOpacity="0.5" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
       <TopBar g={g} p={p} timerText={timerText} leader={leader} lobbyText={lobbyText} />
-      <Feed g={g} />
+      <Feed g={g} p={p} /><KillBanner g={g} p={p} />
       {/* segmented hull bar */}
       <div className="pointer-events-none absolute left-1/2 top-[17%] w-[34vw] min-w-72 -translate-x-1/2" aria-label="Titan hull">
         <div className="flex justify-between font-display text-xs uppercase tracking-[0.3em] text-hud/80"><span>{spec.name}</span><span>{Math.ceil(p.titan?.hp ?? 0)}</span></div>
