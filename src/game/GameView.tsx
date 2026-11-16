@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, TITANS, titanById, titanWeapon, canEmbark, type TitanId, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
@@ -16,9 +16,9 @@ import { Button } from "@/components/ui/button";
 import { ACTIONS, DEFAULT_BINDS, swapBinding, actionHeld, keyLabel, type Action, type Binds } from "./bindings";
 
 let binds: Binds = { ...DEFAULT_BINDS };
-type Settings = { gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
+type Settings = { titan: TitanId; gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
   shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean };
-const DEFAULTS: Settings = { gadget: "grapple", binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
+const DEFAULTS: Settings = { titan: "ion", gadget: "grapple", binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
   shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true };
 const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
@@ -81,6 +81,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const ready = useRef(false);
   const tilt = useRef(0);
   const eyeHeight = useRef(TUNING.EYE);
+  const titans = useRef<(THREE.Group | null)[]>([]);
+  const titanArm = useRef<THREE.Group>(null);
 
   useFrame((_, rawDt) => {
     const g = game.current;
@@ -96,7 +98,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
       fire: on("shoot"), reload: on("reload"), weapon: weaponForSlot(p, num),
-      slide: on("slide"), gadget: on("grapple"), sprint: on("sprint") && !isAiming(p, aimHeld),
+      slide: on("slide"), gadget: on("grapple"), titan: on("titan"), sprint: on("sprint") && !isAiming(p, aimHeld),
     };
     step(g, inp, dt);
 
@@ -104,7 +106,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const fov = aimingFov(p, aimHeld, settings.fov);
     if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
     gl.domElement.dataset['aimFov'] = String(fov);
-    eyeHeight.current += ((p.sliding ? TUNING.SLIDE_EYE : TUNING.EYE) - eyeHeight.current) * (1 - Math.exp(-18 * dt));
+    eyeHeight.current += ((p.inTitan ? TUNING.TITAN_EYE : p.sliding ? TUNING.SLIDE_EYE : TUNING.EYE) - eyeHeight.current) * (1 - Math.exp(-(p.inTitan ? 6 : 18) * dt));
     cam.position.set(p.pos.x, p.pos.y + eyeHeight.current, p.pos.z);
     const targetTilt = p.wallNormal ? (() => {
       const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw); // camera right
@@ -121,11 +123,24 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         else { f.pos.x += (tg.x - f.pos.x) * lerpK; f.pos.y += (tg.y - f.pos.y) * lerpK; f.pos.z += (tg.z - f.pos.z) * lerpK; }
       }
       const m = bots.current[i]; if (!m) return;
-      m.visible = f.alive; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
+      m.visible = f.alive && !f.inTitan; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
       m.scale.y = f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1;
       // cloak hides the body behind a faint shimmer; an active scan shows enemies through walls
       const cloaked = isCloaked(g, f), scanned = scannedBy(g, p, f);
       m.children.forEach((c, ci) => { c.visible = ci < 3 ? !cloaked : ci === 3 ? cloaked && !scanned : scanned; });
+    });
+    // titans: falling from the sky, parked, or piloted (the local pilot's own titan is hidden while inside)
+    g.fighters.forEach((f, i) => {
+      const m = titans.current[i]; if (!m) return;
+      const t = f.titan;
+      m.visible = !!t && !(i === 0 && f.inTitan);
+      if (!t) return;
+      const src = f.inTitan ? f.pos : t.pos, drop = Math.max(0, t.landAt - g.time) * 40;
+      m.position.set(src.x, src.y + drop, src.z); m.rotation.y = f.inTitan ? f.yaw : t.yaw;
+      const spec = titanById(f.titanId);
+      m.scale.set(spec.id === "legion" ? 1.15 : spec.id === "ronin" ? 0.9 : 1, 1, spec.id === "legion" ? 1.15 : spec.id === "ronin" ? 0.9 : 1);
+      const body = m.children[0] as THREE.Mesh | undefined;
+      if (body) (body.material as THREE.MeshStandardMaterial).color.set(TITAN_COLORS[spec.id]);
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -174,7 +189,14 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         held.position.lerp(target, 1 - Math.exp(-20 * dt));
         held.rotation.z = melee ? -swing * 0.5 : 0;
       }
-      gun.current.visible = p.alive && !isScoped(p, aimHeld);
+      gun.current.visible = p.alive && !p.inTitan && !isScoped(p, aimHeld);
+    }
+    if (titanArm.current) {
+      titanArm.current.visible = p.alive && p.inTitan;
+      titanArm.current.position.copy(cam.position); titanArm.current.quaternion.copy(cam.quaternion);
+      const kick = Math.min(0.1, Math.max(0, p.titanNextShot - g.time));
+      const arm = titanArm.current.children[0];
+      if (arm) arm.position.set(0.9, -0.9 - (p.titanReloadUntil ? 0.4 : 0), -1.6 + kick * 2);
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
@@ -238,6 +260,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         <boxGeometry args={[0.03, 0.03, 1]} />
         <meshBasicMaterial color="#2b2b2b" />
       </mesh>
+      {game.current.fighters.map((f, i) => <TitanMesh key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; }} shadows={settings.shadows} />)}
+      <group ref={titanArm} visible={false}>
+        <group>
+          <mesh><boxGeometry args={[0.5, 0.5, 1.6]} /><meshStandardMaterial color="#3d4248" metalness={0.6} roughness={0.4} /></mesh>
+          <mesh position={[0, 0.05, -1.1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.12, 0.14, 1, 10]} /><meshStandardMaterial color="#1b1d20" metalness={0.8} roughness={0.3} /></mesh>
+        </group>
+      </group>
       <group ref={gun}>
         <group>
           <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} textures={settings.textures} /></Suspense>
@@ -246,6 +275,18 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     </>
   );
 }
+
+const TITAN_COLORS: Record<TitanId, string> = { ion: "#4f7aa8", legion: "#6b6f45", ronin: "#a8553f" };
+/** Blocky procedural titan, ~4.5 m tall; first child is the hull so its colour can follow the chassis. */
+const TitanMesh = ({ ref, shadows }: { ref: (el: THREE.Group | null) => void; shadows: boolean }) => (
+  <group ref={ref} visible={false}>
+    <mesh position={[0, 3.1, 0]} castShadow={shadows}><boxGeometry args={[2.2, 1.6, 1.6]} /><meshStandardMaterial color="#4f7aa8" roughness={0.6} metalness={0.4} /></mesh>
+    <mesh position={[0, 3.3, -0.85]}><boxGeometry args={[1, 0.3, 0.12]} /><meshStandardMaterial color="#1b1d20" emissive="#5ad1ff" emissiveIntensity={0.8} /></mesh>
+    {[-0.6, 0.6].map((x) => <mesh key={x} position={[x, 1.15, 0]} castShadow={shadows}><boxGeometry args={[0.55, 2.3, 0.7]} /><meshStandardMaterial color="#2d3136" roughness={0.7} /></mesh>)}
+    {[-1.4, 1.4].map((x) => <mesh key={x} position={[x, 2.9, -0.2]} castShadow={shadows}><boxGeometry args={[0.5, 1.6, 0.5]} /><meshStandardMaterial color="#3d4248" roughness={0.6} /></mesh>)}
+    <mesh position={[1.4, 2.3, -1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.18, 0.22, 1.4, 10]} /><meshStandardMaterial color="#1b1d20" metalness={0.8} roughness={0.3} /></mesh>
+  </group>
+);
 
 const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
 
@@ -312,7 +353,7 @@ export default function GameView() {
   const setWallet = (w: Wallet) => { setWalletState(w); };
   const [netMsg, setNetMsg] = useState("");
   const net = useRef<NetSession | null>(null);
-  const practiceMap = useRef<MapId>("gallery");
+  const practiceMap = useRef<MapId>("exoplanet");
   const completedPractice = useRef<Game | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
 
@@ -352,6 +393,7 @@ export default function GameView() {
     const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
     g.fighters[0]!.skin = profile ? wallet.equipped : "default";
     if (profile) equipAttachments(g.fighters[0]!, profile.attachments);
+    g.fighters[0]!.titanId = profile ? settings.titan : "ion";
     game.current = g;
     net.current = new NetSession(clean, true, g.fighters[0]!.name, () => game.current, () => {
       setNetMsg(`${lobbyLabel(clean)} is full (${MAX_PLAYERS} players)`); leaveOnline();
@@ -415,7 +457,7 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile) return;
     const next = normalizeLoadout({ ...loadout, [slot]: id }, profile.level);
@@ -524,13 +566,28 @@ export default function GameView() {
               {keyLabel(settings.binds.grapple)} · {p.gadget !== "grapple" ? `${GADGET_NAMES[p.gadget]} · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : g.time < p.cloakUntil ? `CLOAKED ${Math.ceil(p.cloakUntil - g.time)}s · ` : g.time < p.scanUntil ? `SCANNING ${Math.ceil(p.scanUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
             </div>}
           </div>
-          <div className="absolute bottom-6 right-6 text-right font-display">
+          <div aria-label="Titan status" className="absolute bottom-40 left-1/2 -translate-x-1/2 text-center font-display sm:bottom-24">
+            {p.inTitan && p.titan ? <>
+              <div className="text-xs uppercase tracking-widest text-muted-foreground">{titanById(p.titanId).name} · hull</div>
+              <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary" style={{ width: `${Math.max(0, p.titan.hp / titanById(p.titanId).hp * 100)}%` }} /></div>
+              <div className="mt-1 text-xs text-muted-foreground">{keyLabel(settings.binds.titan)} to disembark</div>
+            </> : p.titan ? <div className="bg-card/80 px-3 py-1 text-sm uppercase">
+              {g.time < p.titan.landAt ? `Titanfall in ${Math.ceil(p.titan.landAt - g.time)}s` : canEmbark(g, p) ? `${keyLabel(settings.binds.titan)} · Board ${titanById(p.titanId).name}` : `${titanById(p.titanId).name} ready · ${Math.round(Math.hypot(p.pos.x - p.titan.pos.x, p.pos.z - p.titan.pos.z))} m`}
+            </div> : <div className="w-48">
+              <div className="text-xs uppercase tracking-widest text-muted-foreground">{p.titanMeter >= 100 ? `${keyLabel(settings.binds.titan)} · Call ${titanById(p.titanId).name}` : `Titan ${Math.floor(p.titanMeter)}%`}</div>
+              <div className="mt-1 h-1.5 bg-card/70"><div className="h-full bg-primary" style={{ width: `${p.titanMeter}%` }} /></div>
+            </div>}
+          </div>
+          {p.inTitan ? <div className="absolute bottom-6 right-6 text-right font-display">
+            <div className="text-5xl">{p.titanReloadUntil ? "··" : p.titanAmmo}<span className="text-xl text-muted-foreground"> / {titanWeapon(p).mag}</span></div>
+            <div className="text-sm uppercase tracking-widest">{titanWeapon(p).name} <span className="text-muted-foreground">{titanWeapon(p).cls}</span></div>
+          </div> : <div className="absolute bottom-6 right-6 text-right font-display">
             <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {weaponStats(p, p.weapon)?.mag ?? w.mag}</span></>}</div>
             <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
             <div className="mt-2 flex flex-wrap justify-end gap-3" aria-label="Equipped weapons">
               {LOADOUT_SLOTS.map((slot, i) => <span key={slot} className={`border-b-2 py-1 text-xs ${p.weapon === p.loadout[slot] ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{i + 1} · {WEAPONS[p.loadout[slot]]?.name}</span>)}
             </div>
-          </div>
+          </div>}
           {showBoard && <Board g={g} />}
         </>
       )}
@@ -545,13 +602,13 @@ export default function GameView() {
           <Board g={g} inline />
           {ns ? (
             <>
-              <MapVote current={g.mapId} counts={Object.values(ns.votes)} mine={ns.myVote} leading={ns.votedMap()} onVote={(m) => { ns.vote(m); force((n) => n + 1); }} />
+              {MAP_ROTATION.length > 1 && <MapVote current={g.mapId} counts={Object.values(ns.votes)} mine={ns.myVote} leading={ns.votedMap()} onVote={(m) => { ns.vote(m); force((n) => n + 1); }} />}
               <p className="text-sm text-muted-foreground">Next match in {Math.max(0, Math.ceil((ns.match.nextAt - Date.now()) / 1000))}s</p>
               <button className="btn-ghost" onClick={leaveOnline}>Leave room</button>
             </>
           ) : (
             <>
-              <MapVote current={g.mapId} counts={[]} mine={practiceMap.current} leading={practiceMap.current} onVote={(m) => { practiceMap.current = m; force((n) => n + 1); }} />
+              {MAP_ROTATION.length > 1 && <MapVote current={g.mapId} counts={[]} mine={practiceMap.current} leading={practiceMap.current} onVote={(m) => { practiceMap.current = m; force((n) => n + 1); }} />}
               <Button onClick={startMatch}>Next round · {MAP_NAMES[practiceMap.current]}</Button>
               <Button variant="ghost" onClick={() => { setScreen("menu"); game.current = createGame(); }}>Back to menu</Button>
             </>
@@ -629,10 +686,12 @@ export default function GameView() {
                 impulse: `Thrown blast that knocks players back · ${TUNING.NADE_DAMAGE} dmg max · ${TUNING.NADE_COOLDOWN}s cooldown`,
                 none: "Empty slot",
               })[gd];
+              const titanDesc = (id: TitanId) => { const t = titanById(id); return `${t.cls} · ${t.hp} hull · ${t.speed} m/s · ${t.weapon.name} (${t.weapon.damage}${t.weapon.pellets > 1 ? `×${t.weapon.pellets}` : ""} dmg, ${t.weapon.mag} mag)`; };
               const statLine = (id: number) => { const wp = profile ? applyAttachments(WEAPONS[id]!, profile.attachments[id]) : WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}`; };
               const rows: { key: string; label: string; title: string; sub: string; weapon?: number }[] = [
                 ...LOADOUT_SLOTS.map((slot) => ({ key: slot, label: slot, title: WEAPONS[loadout[slot]]!.name, sub: statLine(loadout[slot]), weapon: loadout[slot] })),
                 { key: "gadget", label: "gadget", title: gadgetName(settings.gadget), sub: gadgetDesc(settings.gadget) },
+                { key: "titan", label: "titan", title: titanById(settings.titan).name, sub: titanDesc(settings.titan) },
               ];
               return <div className="max-w-2xl space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
@@ -656,7 +715,12 @@ export default function GameView() {
                       </button>
                       {expanded && <div className="space-y-3 border-t border-border bg-card/40 px-4 py-3">
                         <div className="flex flex-wrap gap-2">
-                          {row.key === "gadget"
+                          {row.key === "titan"
+                            ? TITANS.map((t) => <button key={t.id} type="button" aria-label={`Equip ${t.name} titan`} aria-pressed={settings.titan === t.id}
+                                onClick={() => setSettings({ ...settings, titan: t.id })}
+                                className={`border px-3 py-1.5 text-left ${settings.titan === t.id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
+                                <span className="block font-display text-sm uppercase">{t.name}</span><span className="block text-[10px] opacity-80">{t.cls}</span></button>)
+                            : row.key === "gadget"
                             ? GADGETS.map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
                                 onClick={() => { setSettings({ ...settings, gadget: gd }); void savePlayer({ gadget: gd }); }}
                                 className={`border px-3 py-1.5 font-display text-sm uppercase ${settings.gadget === gd ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>{gadgetName(gd)}</button>)
