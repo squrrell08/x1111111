@@ -2,6 +2,8 @@
 import { DEFAULT_LOADOUT, normalizeLoadout, type Loadout, type Gadget } from "./sim";
 import { normalizeWallet, skinsForLevel, type Wallet } from "./economy";
 import { levelFromXp } from "./progression";
+import { normalizeAttachments, type Attachments } from "./attachments";
+import { WEAPONS } from "./sim";
 
 export const GUEST_LOADOUT: Loadout = { ...DEFAULT_LOADOUT };
 export const GUEST_GADGET: Gadget = "grapple";
@@ -33,6 +35,7 @@ export type Profile = {
   gadget: Gadget;
   xp: number;
   level: number;
+  attachments: Attachments;
 };
 type Row = {
   id: string;
@@ -48,12 +51,13 @@ type Row = {
   loadout: unknown;
   gadget: string;
   xp?: number;
+  attachments?: unknown;
 };
 export function profileFromRow(r: Row): Profile {
   const g = r.gadget === "stim" || r.gadget === "none" ? r.gadget : "grapple";
   const xp = r.xp ?? 0, level = levelFromXp(xp);
   return {
-    id: r.id, xp, level,
+    id: r.id, xp, level, attachments: normalizeAttachments(r.attachments, level, WEAPONS),
     stats: { kills: r.kills, deaths: r.deaths, assists: r.assists, damage: r.damage_dealt },
     username: r.username,
     displayName: r.display_name,
