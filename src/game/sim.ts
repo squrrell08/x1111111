@@ -145,7 +145,7 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
 
 export type MapId = "classic" | "gallery" | "foundry" | "exoplanet";
 export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks", exoplanet: "Exoplanet · Large" };
-export const MAP_ROTATION: readonly MapId[] = ["exoplanet", "gallery", "classic", "foundry"];
+export const MAP_ROTATION: readonly MapId[] = ["gallery", "classic", "foundry", "exoplanet"];
 /** Next map from post-game votes (netId/voter -> map). Most votes wins; ties and no votes fall back to rotation order. */
 export function tallyMapVotes(votes: Record<string, MapId>, current: MapId): MapId {
   const counts = new Map<MapId, number>();

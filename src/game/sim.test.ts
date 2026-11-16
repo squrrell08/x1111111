@@ -523,8 +523,8 @@ describe("new gadgets", () => {
 
 import { buildExoplanet, MAP_ROTATION as MR, createGame as cgx } from "./sim";
 describe("exoplanet map", () => {
-  it("is first in rotation, large, and spawns are clear", () => {
-    expect(MR[0]).toBe("exoplanet");
+  it("is in rotation, large, and spawns are clear", () => {
+    expect(MR).toContain("exoplanet");
     const boxes = buildExoplanet(); const floor = boxes[0]!;
     expect(floor.max.z - floor.min.z).toBeGreaterThanOrEqual(150);
     const g = cgx("bots", "You", undefined, "grapple", "exoplanet");
