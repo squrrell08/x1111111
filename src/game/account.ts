@@ -1,6 +1,7 @@
 // Player accounts: name + password. Guests play with fixed defaults and earn nothing.
 import { DEFAULT_LOADOUT, normalizeLoadout, type Loadout, type Gadget } from "./sim";
-import { normalizeWallet, type Wallet } from "./economy";
+import { normalizeWallet, skinsForLevel, type Wallet } from "./economy";
+import { levelFromXp } from "./progression";
 
 export const GUEST_LOADOUT: Loadout = { ...DEFAULT_LOADOUT };
 export const GUEST_GADGET: Gadget = "grapple";
@@ -30,6 +31,8 @@ export type Profile = {
   wallet: Wallet;
   loadout: Loadout;
   gadget: Gadget;
+  xp: number;
+  level: number;
 };
 type Row = {
   id: string;
@@ -44,16 +47,18 @@ type Row = {
   equipped: string;
   loadout: unknown;
   gadget: string;
+  xp?: number;
 };
 export function profileFromRow(r: Row): Profile {
   const g = r.gadget === "stim" || r.gadget === "none" ? r.gadget : "grapple";
+  const xp = r.xp ?? 0, level = levelFromXp(xp);
   return {
-    id: r.id,
+    id: r.id, xp, level,
     stats: { kills: r.kills, deaths: r.deaths, assists: r.assists, damage: r.damage_dealt },
     username: r.username,
     displayName: r.display_name,
-    wallet: normalizeWallet({ coins: r.coins, owned: r.owned, equipped: r.equipped }),
-    loadout: normalizeLoadout(r.loadout as Loadout),
+    wallet: normalizeWallet({ coins: r.coins, owned: skinsForLevel(level), equipped: r.equipped }),
+    loadout: normalizeLoadout(r.loadout as Loadout, level),
     gadget: g,
   };
 }

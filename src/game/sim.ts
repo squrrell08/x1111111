@@ -52,7 +52,7 @@ export const TUNING = {
 
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
-  spread: number; pellets: number; auto: boolean; range: number; melee?: boolean;
+  spread: number; pellets: number; auto: boolean; range: number; melee?: boolean; pierce?: boolean;
   rocket?: { speed: number; radius: number };
 };
 export const WEAPONS: Weapon[] = [
@@ -66,11 +66,12 @@ export const WEAPONS: Weapon[] = [
   { name: "Kestrel-9", cls: "Pistol", damage: 28, rpm: 420, mag: 15, reload: 0.9, spread: 0.01, pellets: 1, auto: false, range: 70 },
   { name: "Iron-6", cls: "Revolver", damage: 60, rpm: 160, mag: 6, reload: 1.8, spread: 0.006, pellets: 1, auto: false, range: 90 },
   { name: "Rupture-RL", cls: "Rocket launcher", damage: 120, rpm: 40, mag: 1, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 120, rocket: { speed: 32, radius: 5 } },
+  { name: "Arc-Rail", cls: "Railgun", damage: 150, rpm: 45, mag: 2, reload: 2.6, spread: 0, pellets: 1, auto: false, range: 250, pierce: true },
 ];
 
 export type Loadout = { primary: number; secondary: number; melee: number };
 export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
-export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6], secondary: [1, 7, 8, 9], melee: [3] };
+export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6, 10], secondary: [1, 7, 8, 9], melee: [3] };
 export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
 export type Gadget = "grapple" | "stim" | "none";
 export function normalizeGadget(value: unknown): Gadget { return value === "none" || value === "stim" ? value : "grapple"; }
@@ -83,11 +84,12 @@ export function capMovementSpeed(f: Fighter) {
   const speed = Math.hypot(f.vel.x, f.vel.z);
   if (speed > TUNING.MAX_SPEED) { const scale = TUNING.MAX_SPEED / speed; f.vel.x *= scale; f.vel.z *= scale; }
 }
-export function normalizeLoadout(value: unknown): Loadout {
+/** Level-locked weapons (rail gun at 50); defaults to unrestricted for already-validated kits. */
+export function normalizeLoadout(value: unknown, level = 50): Loadout {
   const candidate = value && typeof value === "object" ? value as Partial<Loadout> : {};
   const valid = (slot: keyof Loadout) => {
     const id = candidate[slot];
-    return typeof id === "number" && SLOT_WEAPONS[slot].includes(id) ? id : DEFAULT_LOADOUT[slot];
+    return typeof id === "number" && SLOT_WEAPONS[slot].includes(id) && (id !== 10 || level >= 50) ? id : DEFAULT_LOADOUT[slot];
   };
   return { primary: valid("primary"), secondary: valid("secondary"), melee: valid("melee") };
 }
@@ -580,7 +582,7 @@ function fire(g: Game, f: Fighter, w: Weapon) {
     const jitter = () => spread ? (Math.random() - 0.5) * 2 * spread : 0;
     const d = { x: base.x + Math.cos(yaw) * horizontal + jitter(), y: base.y + vertical + jitter(), z: base.z - Math.sin(yaw) * horizontal + jitter() };
     const l = Math.hypot(d.x, d.y, d.z); d.x /= l; d.y /= l; d.z /= l;
-    let t = rayWorld(g, o, d, w.range), target: Fighter | null = null, head = false;
+    let t = w.pierce ? w.range : rayWorld(g, o, d, w.range), target: Fighter | null = null, head = false;
     for (const e of g.fighters) {
       if (e === f || !e.alive) continue;
       const r = TUNING.RADIUS;
@@ -590,7 +592,7 @@ function fire(g: Game, f: Fighter, w: Weapon) {
     const to = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
     if (p === 0 && !w.melee) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
     if (target) {
-      const falloff = w.cls !== "Sniper rifle" && t > w.range * 0.5 ? 0.7 : 1;
+      const falloff = w.cls !== "Sniper rifle" && !w.pierce && t > w.range * 0.5 ? 0.7 : 1;
       damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? 1.5 : 1));
     }
   }
