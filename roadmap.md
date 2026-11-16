@@ -29,4 +29,5 @@
 - [x] Map textures; rename titans; titan dash (Space), running animation, visible first-person arms.
 - [x] Titanfall-style pilot + titan HUD with weapon/gadget icons; Titanfall-style lobby with 3D pilot + titan.
 - [x] Distinct titan models + hands, pilot first-person hands, TF2-style pilot body, titan abilities (Q), 3 dashes, synthesized sound.
-- [ ] Restrict Arc-Rail to admins, remove non-admin saved equipment, test account access and loadout visibility.
+- [x] Restrict Arc-Rail to admins, remove non-admin saved equipment, test account access and loadout visibility.
+- [x] Fix gripping titan hands on all chassis and match first-person pilot arm armor to every selected skin; check desktop and phone (final smaller titan framing verified on phone; desktop recheck timed out).

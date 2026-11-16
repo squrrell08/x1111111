@@ -1,6 +1,7 @@
 // Shared procedural character models: titans (in-game + lobby), the pilot body and first-person hands.
 import * as THREE from "three";
 import { WEAPONS, type TitanId } from "./sim";
+import { skinById } from "./economy";
 
 export const TITAN_COLORS: Record<TitanId, string> = { ion: "#4f7aa8", legion: "#6b6f45", ronin: "#a8553f" };
 export const titanScale = (id: TitanId) => (id === "legion" ? 1.15 : id === "ronin" ? 0.9 : 1);
@@ -34,12 +35,31 @@ function TitanGun({ variant, shadows }: { variant: TitanId; shadows: boolean }) 
 /** Big mechanical hand: palm, four curled fingers and a thumb wrapped around a grip. */
 function TitanHand({ c = "#3a3f45" }: { c?: string }) {
   return <group>
-    <mesh><boxGeometry args={[0.36, 0.3, 0.36]} /><Metal c={c} /></mesh>
-    {[-0.12, -0.04, 0.04, 0.12].map((x) => <group key={x} position={[x, -0.15, -0.12]}>
-      <mesh position={[0, -0.05, 0]}><boxGeometry args={[0.07, 0.12, 0.09]} /><Metal c="#5b6168" /></mesh>
-      <mesh position={[0, -0.12, 0.08]} rotation={[0.9, 0, 0]}><boxGeometry args={[0.07, 0.1, 0.08]} /><Metal c="#4b5158" /></mesh>
+    <mesh position={[0.12, 0, 0]}><boxGeometry args={[0.12, 0.3, 0.32]} /><Metal c={c} /></mesh>
+    {[-0.105, -0.035, 0.035, 0.105].map((y) => <group key={y} position={[0, y, -0.12]}>
+      <mesh><boxGeometry args={[0.22, 0.055, 0.07]} /><Metal c="#5b6168" /></mesh>
+      <mesh position={[-0.11, 0, 0.065]}><boxGeometry args={[0.06, 0.055, 0.13]} /><Metal c="#4b5158" /></mesh>
     </group>)}
-    <mesh position={[-0.2, -0.05, -0.12]} rotation={[0, 0, 0.6]}><boxGeometry args={[0.08, 0.18, 0.09]} /><Metal c="#5b6168" /></mesh>
+    <mesh position={[0.01, 0.14, 0.09]} rotation={[0, 0, -0.3]}><boxGeometry args={[0.22, 0.065, 0.09]} /><Metal c="#5b6168" /></mesh>
+    <mesh position={[0.19, 0, 0]}><boxGeometry args={[0.04, 0.23, 0.22]} /><Metal c={c} m={0.7} /></mesh>
+  </group>;
+}
+
+/** A connected forearm from wrist to elbow, shared by external and cockpit rigs. */
+function TitanForearm({ start, end, color }: { start: [number, number, number]; end: [number, number, number]; color: string }) {
+  const a = new THREE.Vector3(...start), b = new THREE.Vector3(...end);
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return <group>
+    <mesh position={mid} quaternion={q}><boxGeometry args={[0.3, a.distanceTo(b), 0.32]} /><Metal c={color} /></mesh>
+    <mesh position={start}><sphereGeometry args={[0.14, 10, 8]} /><Metal c="#3d4248" /></mesh>
+  </group>;
+}
+
+function TitanGrip({ variant, shadows }: { variant: TitanId; shadows: boolean }) {
+  return <group>
+    <TitanGun variant={variant} shadows={shadows} />
+    {[0.2, -0.65].map((z) => <mesh key={z} position={[0, -0.4, z]}><boxGeometry args={[0.12, 0.4, 0.16]} /><Metal c="#1f2226" /></mesh>)}
   </group>;
 }
 
@@ -68,8 +88,9 @@ export const TitanMesh = ({ ref, shadows, color, variant = "ion" }: { ref?: (el:
         <group key={`arm${side}`} position={[side * (s.hull[0] / 2 + s.shoulder[0] / 2), 3.6, 0]}>
           <mesh position={[0, 0.1, 0]} castShadow={shadows}><boxGeometry args={s.shoulder} /><Metal c={col} /></mesh>
           <mesh position={[0, -0.6, 0]} castShadow={shadows}><boxGeometry args={[0.45, 1, 0.5]} /><Metal c="#3d4248" /></mesh>
-          <group position={[side * -0.1, -1.2, -0.3]}><TitanHand /></group>
-          {side === 1 && <group position={[-0.25, -1.3, -1.0]}><TitanGun variant={variant} shadows={shadows} /></group>}
+          <TitanForearm start={[0, -0.95, 0]} end={[-side * 0.1, -1.25, -0.32]} color={col} />
+          <group position={[-side * 0.1, -1.25, -0.4]} scale={[side, 1, 1]}><TitanHand c={col} /></group>
+          {side === 1 && <group position={[-0.1, -0.85, -0.6]}><TitanGrip variant={variant} shadows={shadows} /></group>}
         </group>
       ))}
       {/* chassis extras */}
@@ -106,20 +127,20 @@ export const TitanArms = ({ ref }: { ref?: React.Ref<THREE.Group> }) => (
     <group>
       {(["ion", "legion", "ronin"] as const).map((v) => (
         <group key={v} name={v} visible={v === "ion"}>
-          <TitanGun variant={v} shadows={false} />
+          <TitanGrip variant={v} shadows={false} />
           {/* right forearm into a gripping hand under the gun */}
-          <mesh position={[0.15, -0.55, 0.85]} rotation={[0.45, 0, 0]}><boxGeometry args={[0.42, 0.42, 1.2]} /><Metal c={TITAN_COLORS[v]} /></mesh>
-          <group position={[0.05, -0.38, 0.2]}><TitanHand /></group>
+          <TitanForearm start={[0.2, -0.4, 0.22]} end={[0.55, -0.8, 1.05]} color={TITAN_COLORS[v]} />
+          <group position={[0, -0.4, 0.2]}><TitanHand c={TITAN_COLORS[v]} /></group>
           {/* left forearm reaching across to brace the front of the gun */}
-          <mesh position={[-0.75, -0.6, 0.1]} rotation={[0.3, 0.75, 0]}><boxGeometry args={[0.4, 0.4, 1.3]} /><Metal c={TITAN_COLORS[v]} /></mesh>
-          <group position={[-0.15, -0.36, -0.55]} rotation={[0, 0.4, 0]}><TitanHand /></group>
+          <TitanForearm start={[-0.2, -0.4, -0.65]} end={[-1.2, -0.75, 0.65]} color={TITAN_COLORS[v]} />
+          <group position={[0, -0.4, -0.65]} scale={[-1, 1, 1]}><TitanHand c={TITAN_COLORS[v]} /></group>
         </group>
       ))}
     </group>
   </group>
 );
 
-const GLOVE = "#2a2d31", SLEEVE = "#3b4148";
+const GLOVE = "#2a2d31";
 /** Gloved hand with fingers curled forward; wraps a grip pointing along -Z. */
 function Glove() {
   return <group>
@@ -129,28 +150,32 @@ function Glove() {
   </group>;
 }
 /** Sleeve running from the hand back toward the camera edge. */
-const Forearm = ({ pos, rot }: { pos: [number, number, number]; rot: [number, number, number] }) => (
-  <mesh position={pos} rotation={rot}><boxGeometry args={[0.075, 0.075, 0.3]} /><Metal c={SLEEVE} r={0.7} m={0.2} /></mesh>
+const Forearm = ({ pos, rot, color }: { pos: [number, number, number]; rot: [number, number, number]; color: string }) => (
+  <group position={pos} rotation={rot}>
+    <mesh><boxGeometry args={[0.075, 0.075, 0.3]} /><Metal c={color} r={0.7} m={0.2} /></mesh>
+    <mesh position={[0, 0.04, 0]}><boxGeometry args={[0.08, 0.025, 0.18]} /><Metal c={color} r={0.5} m={0.3} /></mesh>
+  </group>
 );
 
 /** First-person pilot hands, positioned around the held weapon (same local space as WeaponModel). */
-export function PilotHands({ weapon }: { weapon: number }) {
+export function PilotHands({ weapon, skin = "default" }: { weapon: number; skin?: string }) {
+  const color = skinById(skin).body;
   const w = WEAPONS[weapon]; if (!w) return null;
   const length = w.cls === "Railgun" ? 1.2 : w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   const pistol = w.cls === "Pistol" || w.cls === "Revolver";
   if (w.melee) return <group>
     <group position={[0, 0, 0.08]}><Glove /></group>
-    <Forearm pos={[0.02, -0.1, 0.18]} rot={[1.0, 0, 0]} />
+    <Forearm color={color} pos={[0.02, -0.1, 0.18]} rot={[1.0, 0, 0]} />
   </group>;
   const gripY = w.rocket ? -0.18 : -0.12, gripZ = w.rocket ? -0.05 : -0.06;
   const frontZ = w.rocket ? -0.45 : pistol ? -0.02 : -Math.min(length * 0.6, 0.55);
   return <group>
     <group position={[0.005, gripY, gripZ]}><Glove /></group>
-    <Forearm pos={[0.03, gripY - 0.1, gripZ + 0.12]} rot={[1.1, 0.15, 0]} />
+    <Forearm color={color} pos={[0.03, gripY - 0.1, gripZ + 0.12]} rot={[1.1, 0.15, 0]} />
     {pistol
       ? <group position={[-0.05, gripY - 0.01, gripZ + 0.01]} rotation={[0, 0, 0.3]}><Glove /></group>
       : <group position={[-0.01, w.rocket ? -0.16 : -0.08, frontZ]}><Glove /></group>}
-    <Forearm pos={pistol ? [-0.08, gripY - 0.1, gripZ + 0.12] : [-0.06, -0.18, frontZ + 0.1]} rot={pistol ? [1.1, -0.3, 0] : [1.0, -0.4, 0]} />
+    <Forearm color={color} pos={pistol ? [-0.08, gripY - 0.1, gripZ + 0.12] : [-0.06, -0.18, frontZ + 0.1]} rot={pistol ? [1.1, -0.3, 0] : [1.0, -0.4, 0]} />
   </group>;
 }
 
