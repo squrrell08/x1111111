@@ -77,8 +77,8 @@ const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"]
 
 function MapMesh({ boxes, textures, shadows }: { boxes: Box[]; textures: boolean; shadows: boolean }) {
   const tex = useMemo(() => ({
-    floor: surfaceTexture("#6b6258", "rgba(0,0,0,0.28)", "tile"),
-    wall: surfaceTexture("#8a7f73", "rgba(0,0,0,0.3)", "rock"),
+    floor: surfaceTexture("#9a7552", "rgba(0,0,0,0.28)", "tile"),
+    wall: surfaceTexture("#7d6450", "rgba(0,0,0,0.3)", "rock"),
     bridge: surfaceTexture("#d9a21b", "#2b2b2b", "hazard"),
     booth: surfaceTexture("#c3c7cb", "rgba(40,45,50,0.45)", "panel"),
     container: CONTAINER_COLORS.map((c) => surfaceTexture(c, "rgba(0,0,0,0.25)", "ribs")),
@@ -251,8 +251,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
 
   return (
     <>
-      <color attach="background" args={["#a9b8c4"]} />
-      {settings.fog && <fog attach="fog" args={["#a9b8c4", 50, 170]} />}
+      <color attach="background" args={["#c9b49a"]} />
+      {settings.fog && <fog attach="fog" args={["#c9b49a", 50, 170]} />}
       <hemisphereLight args={["#dfe9f2", "#4a4036", 0.6]} />
       <directionalLight position={[40, 60, 20]} intensity={settings.envLight ? 2.2 : 2.8} color="#fff1d6" castShadow={settings.shadows} shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-100} shadow-camera-right={100} shadow-camera-top={100} shadow-camera-bottom={-100} shadow-camera-far={200} />
