@@ -24,3 +24,4 @@
 - [x] Make Longshot-50 one-shot at any range, reduce its capacity to three rounds, lengthen its model, and test it.- [x] Add GammaCoins (10/kill, 250/win), a 5-skin store, and a collapsed loadout picker.
 - [x] Admin tab for admin accounts; server browser with Lobby #1-4 replaces invite codes.
 - [x] Add distinct, repeatable recoil patterns for all guns; test recovery, compensation and firing in practice.
+- [x] Exoplanet-only rotation; titans (Ion/Legion/Ronin) selectable in Loadout with meter, call-in, boarding, hull and ejection.

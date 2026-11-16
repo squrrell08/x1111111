@@ -45,3 +45,4 @@ use the editor.
 - Online play uses four fixed public lobbies (LOBBY1-4); the coordinator reports population/map/status through `lobby_heartbeat`, the menu reads `list_lobbies`. Admin tools go through has_role-checked RPCs only.
 - Account XP/levels and level-locked unlocks (skins, rail gun) live in pure `src/game/progression.ts`; the killer claims kill XP via `credit_kill` (live 2+ player lobby, rate-capped), `report_death` credits assist XP and re-checks unlocks in `save_player` so clients can't equip locked items.
 - Weapon attachments live in pure `src/game/attachments.ts` and are applied via `weaponStats()` in the simulation; the backend `save_attachments` re-checks unlock levels, and `claim_win` credits win XP.
+- Titan rules (meter, call-in, embark, hull damage, ejection) live in the pure simulation; titan state rides player snapshots and hull damage reuses shooter-owned hit events. Chosen chassis is saved with local settings, not the backend.
