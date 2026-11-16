@@ -325,6 +325,8 @@ export type Fighter = {
   /** chassis ability: cooldown end, active effect end, edge detection */
   titanAbilityReadyAt: number; titanAbilityUntil: number; titanAbilityHeld: boolean;
   wallNormal: Vec3 | null; wallTime: number;
+  /** Audio counters: total shots fired, jumps and double jumps (sent in snapshots). */
+  shots: number; jumps: number; dblJumps: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
   loadout: Loadout; gadget: Gadget; skin?: string; attachments?: Attachments;
@@ -389,7 +391,7 @@ function newFighter(id: number, name: string): Fighter {
     sliding: false, slideHeld: false, slideUntil: 0,
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
-    wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
+    wallNormal: null, wallTime: 0, shots: 0, jumps: 0, dblJumps: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
     titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 3, titanDashUntil: 0, titanJumpHeld: false, titanAbilityReadyAt: 0, titanAbilityUntil: 0, titanAbilityHeld: false,
   };
@@ -438,7 +440,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; sc?: number; jc?: number; dj?: number }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -448,6 +450,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.name = s.n; f.target = { x: s.x, y: s.y, z: s.z }; f.yaw = s.yaw; f.pitch = s.pitch;
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
   f.sliding = s.sliding === true;
+  if (typeof s.sc === "number") f.shots = s.sc; if (typeof s.jc === "number") f.jumps = s.jc; if (typeof s.dj === "number") f.dblJumps = s.dj;
   f.cloaked = s.ck === true;
   f.titanId = normalizeTitan(s.tt);
   f.inTitan = s.it === true;
@@ -654,13 +657,13 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   // jumping
   const pressed = inp.jump && !f.jumpHeld; f.jumpHeld = inp.jump;
   if (pressed) {
-    if (f.grounded && (!f.sliding || canStand())) { f.sliding = false; f.vel.y = T.JUMP_V; f.grounded = false; }
+    if (f.grounded && (!f.sliding || canStand())) { f.sliding = false; f.vel.y = T.JUMP_V; f.grounded = false; f.jumps++; }
     else if (f.wallNormal) {
       const n = f.wallNormal;
       f.vel.x = f.vel.x * T.WALLRUN_BOOST + n.x * T.WALLJUMP_OUT; f.vel.z = f.vel.z * T.WALLRUN_BOOST + n.z * T.WALLJUMP_OUT;
-      f.vel.y = T.WALLJUMP_UP; f.wallNormal = null; f.jumpsLeft = 1; f.wallTime = -0.3;
+      f.vel.y = T.WALLJUMP_UP; f.wallNormal = null; f.jumpsLeft = 1; f.wallTime = -0.3; f.jumps++;
     } else if (f.jumpsLeft > 0) {
-      f.jumpsLeft--; f.vel.y = T.DOUBLE_JUMP_V;
+      f.jumpsLeft--; f.vel.y = T.DOUBLE_JUMP_V; f.dblJumps++;
       if (wl > 0) { const s = Math.max(Math.hypot(f.vel.x, f.vel.z), walkSpeed); f.vel.x = wx * s; f.vel.z = wz * s; }
     }
   }
@@ -816,6 +819,7 @@ export function rayWorld(g: Game, o: Vec3, d: Vec3, max: number) {
 }
 
 function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
+  f.shots++;
   const o = eye(f), base = aimDir(f);
   if (w.rocket) {
     g.rockets.push({ pos: { ...o }, dir: base, by: f, weapon: f.weapon, remaining: w.range });
