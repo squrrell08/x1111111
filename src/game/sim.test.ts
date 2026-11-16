@@ -102,8 +102,7 @@ describe("expanded arsenal", () => {
         g.time = i * 2; stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, fire: true }, 0);
       }
       expect(p.ammo[5]).toBe(0);
-      g.time = 6; stepFighter(g, p, idle, 0); stepFighter(g, p, { ...idle, fire: true }, 0);
-      expect(p.reloadUntil).toBe(8.2);
+      expect(p.reloadUntil).toBe(6.2);
       g.time = 9; stepFighter(g, p, idle, 0); expect(p.ammo[5]).toBe(3);
     }
   });
@@ -161,11 +160,11 @@ describe("rocket launcher", () => {
     stepFighter(g, p, { ...idle, fire: true }, 0.016); stepRockets(g, 0.1);
     expect(p.alive).toBe(false); expect(p.deaths).toBe(1); expect(p.kills).toBe(0);
   });
-  it("holds one rocket, requires reload and cannot fire by holding the trigger", () => {
+  it("holds one rocket, auto-reloads and cannot fire by holding the trigger", () => {
     const { g, p } = launchArena();
     stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(p.ammo[9]).toBe(0);
     g.time = 2; stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(g.rockets).toHaveLength(1);
-    stepFighter(g, p, { ...idle, reload: true }, 0.016); expect(p.reloadUntil).toBeCloseTo(4.4);
+    expect(p.reloadUntil).toBeCloseTo(2.4);
     g.time = 4.5; stepFighter(g, p, idle, 0.016); expect(p.ammo[9]).toBe(1);
     stepFighter(g, p, { ...idle, fire: true }, 0.016); expect(g.rockets).toHaveLength(2);
   });
