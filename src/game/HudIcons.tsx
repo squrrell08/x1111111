@@ -1,6 +1,10 @@
 // HUD symbols: weapon silhouettes, gadget glyphs and titan glyphs. All draw in currentColor.
-import { Anchor, Syringe, EyeOff, Radar, Bomb, Ban, ChevronsRight, ArrowUpFromLine } from "lucide-react";
-import { WEAPONS, type Gadget } from "./sim";
+import { Anchor, Syringe, EyeOff, Radar, Bomb, Ban, ChevronsRight, ArrowUpFromLine, Zap, ShieldHalf, Wind } from "lucide-react";
+import { WEAPONS, type Gadget, type TitanId } from "./sim";
+const ABILITY_ICONS = { ion: Zap, legion: ShieldHalf, ronin: Wind } as const;
+export function TitanAbilityIcon({ titan, size = 26 }: { titan: TitanId; size?: number }) {
+  const I = ABILITY_ICONS[titan]; return <I size={size} strokeWidth={1.6} aria-hidden />;
+}
 
 const GADGET_ICONS = { grapple: Anchor, stim: Syringe, cloak: EyeOff, scanner: Radar, impulse: Bomb, none: Ban } as const;
 export function GadgetIcon({ gadget, size = 26 }: { gadget: Gadget; size?: number }) {
