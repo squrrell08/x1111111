@@ -43,6 +43,13 @@
       "when": 1794836512083,
       "tag": "0005_account_levels",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794836890962,
+      "tag": "0006_win_xp_and_attachments",
+      "breakpoints": true
     }
   ]
 }

@@ -59,6 +59,7 @@ export type Database = {
       profiles: {
         Row: {
           assists: number
+          attachments: Json
           coins: number
           created_at: string
           damage_dealt: number
@@ -76,6 +77,7 @@ export type Database = {
         }
         Insert: {
           assists?: number
+          attachments?: Json
           coins?: number
           created_at?: string
           damage_dealt?: number
@@ -93,6 +95,7 @@ export type Database = {
         }
         Update: {
           assists?: number
+          attachments?: Json
           coins?: number
           created_at?: string
           damage_dealt?: number
@@ -185,10 +188,12 @@ export type Database = {
         Args: { _coins: number; _id: string }
         Returns: undefined
       }
+      attachment_unlock: { Args: { _id: string }; Returns: Json }
       award_match: {
         Args: { _kills: number; _won: boolean }
         Returns: {
           assists: number
+          attachments: Json
           coins: number
           created_at: string
           damage_dealt: number
@@ -215,6 +220,7 @@ export type Database = {
         Args: { _skin: string }
         Returns: {
           assists: number
+          attachments: Json
           coins: number
           created_at: string
           damage_dealt: number
@@ -276,6 +282,33 @@ export type Database = {
         Args: { _code: string; _players: number }
         Returns: undefined
       }
+      save_attachments: {
+        Args: { _att: Json }
+        Returns: {
+          assists: number
+          attachments: Json
+          coins: number
+          created_at: string
+          damage_dealt: number
+          deaths: number
+          display_name: string
+          equipped: string
+          gadget: string
+          id: string
+          kills: number
+          last_reward_at: string | null
+          loadout: Json
+          owned: string[]
+          username: string
+          xp: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       save_player: {
         Args: {
           _display_name: string
@@ -285,6 +318,7 @@ export type Database = {
         }
         Returns: {
           assists: number
+          attachments: Json
           coins: number
           created_at: string
           damage_dealt: number
