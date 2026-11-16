@@ -1,0 +1,157 @@
+// Titanfall-style HUDs for pilots and titans. Pure presentation: reads the simulation, never writes it.
+import { LOADOUT_SLOTS, TUNING, WEAPONS, titanById, titanWeapon, weaponStats, canEmbark, type Game, type Fighter, type Gadget } from "./sim";
+import { keyLabel, type Binds } from "./bindings";
+import { GadgetIcon, WeaponIcon, TitanGlyph, DashIcon, EjectIcon } from "./HudIcons";
+
+export const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
+
+type Common = { g: Game; p: Fighter; binds: Binds; timerText: string; leader: Fighter; lobbyText?: string | undefined };
+
+/** Ring gauge: an arc filled to `pct` with optional content in the middle. */
+function Ring({ pct, size = 112, children, label }: { pct: number; size?: number; children?: React.ReactNode; label?: string }) {
+  const r = size / 2 - 7, c = 2 * Math.PI * r, arc = 0.78; // open at the bottom-right like the reference
+  const fill = Math.max(0, Math.min(1, pct / 100));
+  return (
+    <div className="relative grid place-items-center" style={{ width: size, height: size }} aria-label={label}>
+      <svg className="absolute inset-0 -rotate-[200deg]" width={size} height={size}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" className="stroke-hud/20" strokeWidth={7} strokeDasharray={`${c * arc} ${c}`} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" className="stroke-hud-accent" strokeWidth={7} strokeDasharray={`${c * arc * fill} ${c}`} />
+      </svg>
+      {children}
+    </div>
+  );
+}
+
+function Ability({ children, keyName, cooldown, active, label }: { children: React.ReactNode; keyName: string; cooldown?: number; active?: boolean; label: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1" aria-label={label}>
+      <div className={`relative grid h-12 w-12 place-items-center border ${active ? "border-hud-accent bg-hud-accent/25 text-hud" : cooldown ? "border-hud/20 bg-hud-panel/60 text-hud/40" : "border-hud/50 bg-hud-panel/60 text-hud"}`}>
+        {children}
+        {!!cooldown && <span className="absolute inset-0 grid place-items-center font-display text-lg text-hud">{cooldown}</span>}
+      </div>
+      <span className="min-w-6 border border-hud/40 bg-hud-panel/70 px-1 text-center text-[10px] uppercase text-hud">{keyName}</span>
+    </div>
+  );
+}
+
+function TopBar({ g, p, timerText, leader, lobbyText }: Omit<Common, "binds">) {
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 text-center font-display text-hud">
+      <div className="flex items-stretch whitespace-nowrap">
+        <div className="hud-skew-l bg-hud-panel/70 px-5 py-1 text-xl">YOU <b className="text-hud-accent">{p.kills}</b></div>
+        <div className="bg-hud-panel/85 px-6 py-1 text-2xl tracking-wider">{timerText}</div>
+        <div className="hud-skew-r bg-hud-panel/70 px-5 py-1 text-xl">{leader === p ? "LEAD" : leader.name.slice(0, 12)} <b className="text-hud-warn">{leader.kills}</b></div>
+      </div>
+      <div className="mt-1 text-[10px] uppercase tracking-[0.3em] text-hud/70">First to {TUNING.KILLS_TO_WIN}{lobbyText ? ` · ${lobbyText}` : ""}</div>
+    </div>
+  );
+}
+
+function Feed({ g }: { g: Game }) {
+  return <div className="pointer-events-none absolute right-4 top-4 space-y-1 text-right font-display text-sm uppercase text-hud">
+    {g.feed.slice(-5).map((f, i) => <div key={i} className="hud-skew-r bg-hud-panel/60 px-3 py-0.5">{f.text}</div>)}
+  </div>;
+}
+
+export function PilotHud({ g, p, binds, timerText, leader, lobbyText }: Common) {
+  const w = WEAPONS[p.weapon]!, stats = weaponStats(p, p.weapon);
+  const speed = Math.hypot(p.vel.x, p.vel.z);
+  const gadgetActive = g.time < p.stimUntil || g.time < p.cloakUntil || g.time < p.scanUntil || !!p.grapple;
+  const cd = Math.ceil(Math.max(0, (p.gadget === "grapple" ? p.grappleReadyAt : p.stimReadyAt) - g.time));
+  const titanReady = p.titanMeter >= 100 && !p.titan;
+  const titanText = p.titan ? (g.time < p.titan.landAt ? `Titanfall ${Math.ceil(p.titan.landAt - g.time)}s` : canEmbark(g, p) ? `${keyLabel(binds.titan)} · Embark` : `${Math.round(Math.hypot(p.pos.x - p.titan.pos.x, p.pos.z - p.titan.pos.z))} m`)
+    : titanReady ? `${keyLabel(binds.titan)} · Titanfall` : `${Math.floor(p.titanMeter)}%`;
+  return (
+    <>
+      <TopBar g={g} p={p} timerText={timerText} leader={leader} lobbyText={lobbyText} />
+      <Feed g={g} />
+      {/* bottom left: titan meter ring, gadget, health */}
+      <div className="pointer-events-none absolute bottom-5 left-5 flex items-end gap-4 font-display text-hud">
+        <div className="flex flex-col items-center" aria-label="Titan status">
+          <Ring pct={p.titan ? 100 : p.titanMeter} label="Titan meter"><div className={titanReady || p.titan ? "text-hud-warn" : "text-hud"}><TitanGlyph size={44} /></div></Ring>
+          <div className={`-mt-3 text-sm uppercase ${titanReady ? "animate-pulse text-hud-warn" : ""}`}>{titanText}</div>
+        </div>
+        <div className="mb-6 flex flex-col gap-3">
+          <div className="flex gap-3" aria-label="Gadget status">
+            {p.gadget !== "none" && <Ability label={GADGET_NAMES[p.gadget]} keyName={keyLabel(binds.grapple)} cooldown={gadgetActive ? 0 : cd} active={gadgetActive}><GadgetIcon gadget={p.gadget} /></Ability>}
+          </div>
+          <div className="w-44" aria-label="Health">
+            <div className="flex justify-between text-[10px] uppercase tracking-widest text-hud/70"><span>{p.sliding ? "Slide" : p.wallNormal ? "Wall-run" : p.grounded ? (p.sprinting ? "Sprint" : "") : "Air"}</span><span>{speed.toFixed(0)} m/s</span></div>
+            <div className="mt-0.5 flex h-2 gap-0.5">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="flex-1 bg-hud/15"><div className={`h-full ${p.hp < 35 ? "bg-hud-warn" : "bg-hud"}`} style={{ width: `${Math.max(0, Math.min(1, (p.hp - i * 20) / 20)) * 100}%` }} /></div>)}</div>
+          </div>
+        </div>
+      </div>
+      {/* bottom right: weapon silhouette and ammo */}
+      <div className="pointer-events-none absolute bottom-5 right-6 flex flex-col items-end font-display text-hud">
+        <div className="flex items-end gap-4">
+          <div className="flex flex-col items-end">
+            <WeaponIcon id={p.weapon} width={130} />
+            <div className="text-xs uppercase tracking-widest text-hud/80">{w.name}</div>
+          </div>
+          <div className="text-6xl leading-none">{w.melee ? "—" : p.reloadUntil ? <span className="text-hud/40">··</span> : p.ammo[p.weapon] ?? 0}</div>
+          {!w.melee && <div className="mb-1 text-lg text-hud/60">/{stats?.mag ?? w.mag}</div>}
+        </div>
+        <div className="mt-2 flex gap-2" aria-label="Equipped weapons">
+          {LOADOUT_SLOTS.map((slot, i) => { const on = p.weapon === p.loadout[slot]; return <div key={slot} className={`flex items-center gap-1 border-b-2 px-1 ${on ? "border-hud-accent text-hud" : "border-transparent text-hud/40"}`}>
+            <span className="text-[10px]">{i + 1}</span><WeaponIcon id={p.loadout[slot]} width={54} /></div>; })}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Cockpit HUD after the reference screenshot: framed visor, segmented hull bar, bracket reticle, dash ring and ability row. */
+export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }: Common & { introAt: number }) {
+  const spec = titanById(p.titanId), tw = titanWeapon(p), hull = p.titan ? p.titan.hp / spec.hp : 0;
+  const dashPct = p.titanDash / TUNING.TITAN_DASH_CHARGES * 100;
+  const showIntro = g.time - introAt < 5;
+  return (
+    <>
+      {/* cockpit frame */}
+      <div className="titan-cockpit pointer-events-none absolute inset-0" />
+      <svg className="pointer-events-none absolute inset-0 h-full w-full text-hud" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden>
+        <polyline points="250,230 230,330 240,560 320,640" fill="none" stroke="currentColor" strokeOpacity="0.55" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <polyline points="750,230 770,330 760,560 680,640" fill="none" stroke="currentColor" strokeOpacity="0.55" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <line x1="250" y1="230" x2="750" y2="230" stroke="currentColor" strokeOpacity="0.5" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <TopBar g={g} p={p} timerText={timerText} leader={leader} lobbyText={lobbyText} />
+      <Feed g={g} />
+      {/* segmented hull bar */}
+      <div className="pointer-events-none absolute left-1/2 top-[17%] w-[34vw] min-w-72 -translate-x-1/2" aria-label="Titan hull">
+        <div className="flex justify-between font-display text-xs uppercase tracking-[0.3em] text-hud/80"><span>{spec.name}</span><span>{Math.ceil(p.titan?.hp ?? 0)}</span></div>
+        <div className="hud-bar mt-1 flex h-4 gap-[3px] border border-hud/70 bg-hud-panel/60 p-[2px]">
+          {[0, 1, 2, 3, 4].map((i) => <div key={i} className="flex-1 bg-hud/10"><div className={`h-full ${hull < 0.25 ? "bg-hud-warn" : "bg-hud-accent"}`} style={{ width: `${Math.max(0, Math.min(1, hull * 5 - i)) * 100}%` }} /></div>)}
+        </div>
+      </div>
+      {/* reticle */}
+      <svg className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-hud" width="260" height="70" viewBox="0 0 260 70" aria-hidden>
+        <g fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M112 22 A20 20 0 0 1 124 15" /><path d="M136 15 A20 20 0 0 1 148 22" /><path d="M148 48 A20 20 0 0 1 136 55" /><path d="M124 55 A20 20 0 0 1 112 48" />
+          <path d="M20 35 H100 M20 35 v6 M40 35 v4 M60 35 v4 M80 35 v4" /><path d="M160 35 H240 M240 35 v6 M220 35 v4 M200 35 v4 M180 35 v4" />
+        </g>
+        <circle cx="130" cy="35" r="2" fill="currentColor" />
+      </svg>
+      {showIntro && <div className="pointer-events-none absolute left-[22%] top-[66%] font-sans text-hud">
+        <div className="text-xl">{tw.name}</div>
+        <div className="my-1 h-px w-[30vw] bg-hud/60" />
+        <div className="text-base">{spec.desc}</div>
+      </div>}
+      {/* bottom: dash ring + ability row + weapon */}
+      <div className="pointer-events-none absolute bottom-5 left-5 flex items-end gap-5 font-display text-hud">
+        <div className="flex flex-col items-center" aria-label="Dash charges">
+          <Ring pct={dashPct} size={120}><TitanGlyph size={46} /></Ring>
+          <div className="-mt-3 text-sm">{Math.round(hull * 100)}%</div>
+        </div>
+        <div className="mb-4 flex items-end gap-4">
+          <Ability label="Dash" keyName={keyLabel(binds.jump)} cooldown={p.titanDash < 1 ? Math.ceil((1 - p.titanDash) * TUNING.TITAN_DASH_RECHARGE) : 0}><DashIcon /></Ability>
+          <Ability label="Disembark" keyName={keyLabel(binds.titan)}><EjectIcon /></Ability>
+          <div className="flex flex-col items-center gap-1">
+            <WeaponIcon cls={tw.cls} width={120} />
+            <span className="text-[10px] uppercase tracking-widest text-hud/70">{tw.name}</span>
+          </div>
+          <div className="mb-4 text-4xl">{p.titanReloadUntil ? <span className="text-hud/40">··</span> : p.titanAmmo}</div>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -5,9 +5,14 @@ import * as THREE from "three";
 import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, TITANS, titanById, titanWeapon, canEmbark, type TitanId, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
-import { levelFromXp, levelProgress, weaponUnlocked, XP_PER_KILL, MAX_LEVEL } from "./progression";
-import { applyAttachments, ATTACHMENTS, SLOT_LABEL, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
-import { SKINS, skinById, matchReward, normalizeWallet, equipSkin, DEFAULT_WALLET, type Wallet } from "./economy";
+import { applyAttachments, ATTACHMENTS, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
+import { SKINS, skinById, equipSkin, type Wallet } from "./economy";
+import { TitanMesh, TitanArms, TITAN_COLORS, titanScale, animateTitan } from "./Models";
+import { PilotHud, TitanHud, GADGET_NAMES } from "./Hud";
+import { GadgetIcon, WeaponIcon, TitanGlyph } from "./HudIcons";
+import LobbyScene from "./LobbyScene";
+/** Everything is unlocked for now: every player owns every skin. */
+const ALL_SKINS: Wallet = { coins: 0, owned: SKINS.map((sk) => sk.id), equipped: "default" };
 import WeaponModel from "./WeaponModel";
 import { NetSession, listLobbies, lobbyLabel, MAX_PLAYERS, type LobbyInfo } from "./net";
 import { AdminPanel } from "./AdminPanel";
@@ -26,15 +31,43 @@ const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", boot
 const keys = new Set<string>();
 const mouse = { dx: 0, dy: 0 };
 
-function stripeTexture(base: string, stripe: string, ribs: boolean) {
-  const c = document.createElement("canvas"); c.width = c.height = 128;
+type TexStyle = "tile" | "rock" | "panel" | "ribs" | "hazard";
+/** Procedural surface texture: base colour, fine grit, style-specific detail, then grime toward the bottom. */
+function surfaceTexture(base: string, detail: string, style: TexStyle) {
+  const N = 256, c = document.createElement("canvas"); c.width = c.height = N;
   const x = c.getContext("2d")!;
-  x.fillStyle = base; x.fillRect(0, 0, 128, 128);
-  x.fillStyle = stripe;
-  if (ribs) for (let i = 0; i < 128; i += 16) x.fillRect(i, 0, 5, 128);
-  else { for (let i = 0; i < 128; i += 32) { x.fillRect(i, 0, 1, 128); x.fillRect(0, i, 128, 1); } }
-  for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; x.fillRect(Math.random() * 128, Math.random() * 128, 3, 3); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  x.fillStyle = base; x.fillRect(0, 0, N, N);
+  if (style === "rock") for (let i = 0; i < 90; i++) { // blotches
+    x.fillStyle = `rgba(${Math.random() < 0.5 ? "0,0,0" : "255,255,255"},${Math.random() * 0.07})`;
+    x.beginPath(); x.ellipse(Math.random() * N, Math.random() * N, 8 + Math.random() * 40, 4 + Math.random() * 18, Math.random() * 3, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 2600; i++) { const l = Math.random() < 0.5; x.fillStyle = `rgba(${l ? "255,255,255" : "0,0,0"},${Math.random() * 0.09})`; x.fillRect(Math.random() * N, Math.random() * N, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  x.strokeStyle = detail; x.fillStyle = detail;
+  if (style === "tile") {
+    for (let i = 0; i <= N; i += 64) { x.fillRect(i - 1, 0, 2, N); x.fillRect(0, i - 1, N, 2); }
+    x.fillStyle = "rgba(255,255,255,0.06)"; for (let i = 0; i < N; i += 64) { x.fillRect(i + 1, 0, 1, N); x.fillRect(0, i + 1, N, 1); }
+  } else if (style === "rock") {
+    x.lineWidth = 1.5; for (let i = 0; i < 9; i++) { x.beginPath(); let px = Math.random() * N, py = Math.random() * N; x.moveTo(px, py); for (let k = 0; k < 6; k++) { px += (Math.random() - 0.5) * 40; py += Math.random() * 30; x.lineTo(px, py); } x.stroke(); }
+    for (let i = 0; i < N; i += 48) { x.fillStyle = "rgba(0,0,0,0.12)"; x.fillRect(0, i + Math.random() * 10, N, 3); }
+  } else if (style === "panel") {
+    for (let py = 0; py < N; py += 64) for (let px = 0; px < N; px += 128) {
+      const o = (py / 64) % 2 ? 64 : 0;
+      x.strokeRect(px + o + 1, py + 1, 126, 62);
+      x.fillStyle = "rgba(0,0,0,0.35)"; for (const [rx, ry] of [[6, 6], [120, 6], [6, 56], [120, 56]]) x.fillRect(px + o + rx!, py + ry!, 3, 3);
+    }
+    x.fillStyle = "rgba(0,0,0,0.25)"; for (let i = 0; i < 8; i++) x.fillRect(20 + i * 6, 150, 3, 26); // vent
+    x.fillStyle = detail; x.fillRect(0, 100, N, 6);
+  } else if (style === "ribs") {
+    for (let i = 0; i < N; i += 32) { x.fillStyle = "rgba(0,0,0,0.3)"; x.fillRect(i, 0, 6, N); x.fillStyle = "rgba(255,255,255,0.12)"; x.fillRect(i + 6, 0, 3, N); }
+  } else {
+    x.save(); x.beginPath(); x.rect(0, 0, N, N); x.clip();
+    for (let i = -N; i < N * 2; i += 48) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 24, 0); x.lineTo(i + 24 - N, N); x.lineTo(i - N, N); x.closePath(); x.fill(); }
+    x.restore();
+  }
+  const gr = x.createLinearGradient(0, 0, 0, N); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(30,20,10,0.22)");
+  x.fillStyle = gr; x.fillRect(0, 0, N, N);
+  for (let i = 0; i < 14; i++) { x.fillStyle = `rgba(20,15,10,${Math.random() * 0.08})`; x.fillRect(Math.random() * N, Math.random() * N * 0.5, 2 + Math.random() * 3, 40 + Math.random() * 120); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 
@@ -42,11 +75,11 @@ const CONTAINER_COLORS = ["#b5452c", "#2f6b8a", "#c9902e", "#4d7a4a", "#7c7f86"]
 
 function MapMesh({ boxes, textures, shadows }: { boxes: Box[]; textures: boolean; shadows: boolean }) {
   const tex = useMemo(() => ({
-    floor: stripeTexture("#5a5d61", "#4a4c50", false),
-    wall: stripeTexture("#8b8f94", "#777b80", false),
-    bridge: stripeTexture("#d9a21b", "#2b2b2b", true),
-    booth: stripeTexture("#c8ccd0", "#a8acb0", false),
-    container: CONTAINER_COLORS.map((c) => stripeTexture(c, "rgba(0,0,0,0.25)", true)),
+    floor: surfaceTexture("#6b6258", "rgba(0,0,0,0.28)", "tile"),
+    wall: surfaceTexture("#8a7f73", "rgba(0,0,0,0.3)", "rock"),
+    bridge: surfaceTexture("#d9a21b", "#2b2b2b", "hazard"),
+    booth: surfaceTexture("#c3c7cb", "rgba(40,45,50,0.45)", "panel"),
+    container: CONTAINER_COLORS.map((c) => surfaceTexture(c, "rgba(0,0,0,0.25)", "ribs")),
   }), []);
   return (
     <group>
@@ -56,7 +89,8 @@ function MapMesh({ boxes, textures, shadows }: { boxes: Box[]; textures: boolean
         let map: THREE.Texture | null = null;
         if (textures) {
           map = (b.kind === "container" ? tex.container[i % 5]! : tex[b.kind as keyof typeof KIND_COLORS]).clone(); map.needsUpdate = true;
-          map.repeat.set(Math.max(sx, sz) / (b.kind === "floor" ? 4 : 3), b.kind === "floor" ? sz / 4 : sy / 3);
+          const tile = b.kind === "floor" ? 8 : b.kind === "wall" ? 10 : 4;
+          map.repeat.set(Math.max(sx, sz) / tile, b.kind === "floor" ? sz / tile : Math.max(1, sy / tile));
         }
         return (
           <mesh key={i} position={[(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2]} castShadow={shadows} receiveShadow={shadows}>
@@ -83,6 +117,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const eyeHeight = useRef(TUNING.EYE);
   const titans = useRef<(THREE.Group | null)[]>([]);
   const titanArm = useRef<THREE.Group>(null);
+  const walk = useRef<{ x: number; z: number; phase: number; speed: number }[]>([]);
 
   useFrame((_, rawDt) => {
     const g = game.current;
@@ -137,10 +172,14 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       if (!t) return;
       const src = f.inTitan ? f.pos : t.pos, drop = Math.max(0, t.landAt - g.time) * 40;
       m.position.set(src.x, src.y + drop, src.z); m.rotation.y = f.inTitan ? f.yaw : t.yaw;
-      const spec = titanById(f.titanId);
-      m.scale.set(spec.id === "legion" ? 1.15 : spec.id === "ronin" ? 0.9 : 1, 1, spec.id === "legion" ? 1.15 : spec.id === "ronin" ? 0.9 : 1);
-      const body = m.children[0] as THREE.Mesh | undefined;
-      if (body) (body.material as THREE.MeshStandardMaterial).color.set(TITAN_COLORS[spec.id]);
+      const spec = titanById(f.titanId), sc = titanScale(spec.id);
+      m.scale.set(sc, 1, sc);
+      for (const ci of [0, 4]) { const part = m.children[ci]; const body = (part instanceof THREE.Mesh ? part : part?.children[0]) as THREE.Mesh | undefined; if (body) (body.material as THREE.MeshStandardMaterial).color.set(TITAN_COLORS[spec.id]); }
+      // running animation from how far the titan moved this frame
+      const wk = (walk.current[i] ??= { x: src.x, z: src.z, phase: 0, speed: 0 });
+      const v = Math.hypot(src.x - wk.x, src.z - wk.z) / Math.max(dt, 1e-3); wk.x = src.x; wk.z = src.z;
+      wk.speed += (Math.min(1, v / 9) - wk.speed) * (1 - Math.exp(-8 * dt)); wk.phase += dt * (2 + v * 0.9);
+      animateTitan(m, wk.phase, wk.speed);
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -196,7 +235,9 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       titanArm.current.position.copy(cam.position); titanArm.current.quaternion.copy(cam.quaternion);
       const kick = Math.min(0.1, Math.max(0, p.titanNextShot - g.time));
       const arm = titanArm.current.children[0];
-      if (arm) arm.position.set(0.9, -0.9 - (p.titanReloadUntil ? 0.4 : 0), -1.6 + kick * 2);
+      const run = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9), sway = Math.sin(g.time * 7) * 0.06 * run;
+      const dash = g.time < p.titanDashUntil ? 0.25 : 0;
+      if (arm) { arm.position.set(0.85 + sway, -0.85 - Math.abs(sway) * 0.8 - (p.titanReloadUntil ? 0.4 : 0) - dash * 0.4, -1.5 + kick * 2 + dash); arm.rotation.z = sway * 0.5; }
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }
   });
@@ -260,13 +301,8 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         <boxGeometry args={[0.03, 0.03, 1]} />
         <meshBasicMaterial color="#2b2b2b" />
       </mesh>
-      {game.current.fighters.map((f, i) => <TitanMesh key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; }} shadows={settings.shadows} />)}
-      <group ref={titanArm} visible={false}>
-        <group>
-          <mesh><boxGeometry args={[0.5, 0.5, 1.6]} /><meshStandardMaterial color="#3d4248" metalness={0.6} roughness={0.4} /></mesh>
-          <mesh position={[0, 0.05, -1.1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.12, 0.14, 1, 10]} /><meshStandardMaterial color="#1b1d20" metalness={0.8} roughness={0.3} /></mesh>
-        </group>
-      </group>
+      {game.current.fighters.map((f, i) => <TitanMesh key={`titan-${f.id}`} ref={(el) => { titans.current[i] = el; if (el) el.visible = false; }} shadows={settings.shadows} />)}
+      <TitanArms ref={titanArm} />
       <group ref={gun}>
         <group>
           <Suspense fallback={null}><WeaponModel weapon={game.current.fighters[0]?.weapon ?? 0} textures={settings.textures} /></Suspense>
@@ -275,20 +311,6 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     </>
   );
 }
-
-const TITAN_COLORS: Record<TitanId, string> = { ion: "#4f7aa8", legion: "#6b6f45", ronin: "#a8553f" };
-/** Blocky procedural titan, ~4.5 m tall; first child is the hull so its colour can follow the chassis. */
-const TitanMesh = ({ ref, shadows }: { ref: (el: THREE.Group | null) => void; shadows: boolean }) => (
-  <group ref={ref} visible={false}>
-    <mesh position={[0, 3.1, 0]} castShadow={shadows}><boxGeometry args={[2.2, 1.6, 1.6]} /><meshStandardMaterial color="#4f7aa8" roughness={0.6} metalness={0.4} /></mesh>
-    <mesh position={[0, 3.3, -0.85]}><boxGeometry args={[1, 0.3, 0.12]} /><meshStandardMaterial color="#1b1d20" emissive="#5ad1ff" emissiveIntensity={0.8} /></mesh>
-    {[-0.6, 0.6].map((x) => <mesh key={x} position={[x, 1.15, 0]} castShadow={shadows}><boxGeometry args={[0.55, 2.3, 0.7]} /><meshStandardMaterial color="#2d3136" roughness={0.7} /></mesh>)}
-    {[-1.4, 1.4].map((x) => <mesh key={x} position={[x, 2.9, -0.2]} castShadow={shadows}><boxGeometry args={[0.5, 1.6, 0.5]} /><meshStandardMaterial color="#3d4248" roughness={0.6} /></mesh>)}
-    <mesh position={[1.4, 2.3, -1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.18, 0.22, 1.4, 10]} /><meshStandardMaterial color="#1b1d20" metalness={0.8} roughness={0.3} /></mesh>
-  </group>
-);
-
-const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
 
 function fmt(t: number) { const s = Math.max(0, Math.ceil(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 
@@ -303,9 +325,8 @@ export default function GameView() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loadout, setLoadout] = useState<Loadout>({ ...DEFAULT_LOADOUT });
   const [showBoard, setShowBoard] = useState(false);
-  const [wallet, setWalletState] = useState<Wallet>(DEFAULT_WALLET);
+  const [wallet, setWalletState] = useState<Wallet>(ALL_SKINS);
   const [open, setOpen] = useState<string | null>(null);
-  const [lastReward, setLastReward] = useState(0);
   const rewarded = useRef("");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -315,7 +336,7 @@ export default function GameView() {
   const applyProfile = (pr: Profile | null) => {
     setProfile(pr);
     if (pr) { setWalletState(pr.wallet); setLoadout(pr.loadout); setName(pr.displayName); setSettings((st) => ({ ...st, gadget: pr.gadget })); }
-    else { setWalletState(DEFAULT_WALLET); setLoadout({ ...GUEST_LOADOUT }); setName(guestCallsign.current); setSettings((st) => ({ ...st, gadget: GUEST_GADGET })); }
+    else { setWalletState((w) => ({ ...ALL_SKINS, equipped: w.equipped })); setLoadout({ ...GUEST_LOADOUT }); setName(guestCallsign.current); setSettings((st) => ({ ...st, gadget: GUEST_GADGET })); }
   };
   const loadProfile = async () => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -331,8 +352,8 @@ export default function GameView() {
   };
   const setAttachment = async (weapon: number, slot: string, id: string | null) => {
     if (!profile) return;
-    const cur = { ...(profile.attachments[weapon] ?? {}) } as Record<string, string>;
-    if (id) cur[slot] = id; else delete cur[slot];
+    // one attachment per weapon: picking one replaces whatever was there
+    const cur: Record<string, string> = id ? { [slot]: id } : {};
     const next: Attachments = { ...profile.attachments, [weapon]: cur };
     setProfile({ ...profile, attachments: next });
     const { data } = await supabase.rpc("save_attachments", { _att: next });
@@ -391,7 +412,7 @@ export default function GameView() {
     net.current?.close();
     const clean = code;
     const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
-    g.fighters[0]!.skin = profile ? wallet.equipped : "default";
+    g.fighters[0]!.skin = wallet.equipped;
     if (profile) equipAttachments(g.fighters[0]!, profile.attachments);
     g.fighters[0]!.titanId = profile ? settings.titan : "ion";
     game.current = g;
@@ -457,10 +478,10 @@ export default function GameView() {
   }, []);
 
   const lock = () => { wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = profile ? wallet.equipped : "default"; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile) return;
-    const next = normalizeLoadout({ ...loadout, [slot]: id }, profile.level);
+    const next = normalizeLoadout({ ...loadout, [slot]: id });
     setLoadout(next); void savePlayer({ loadout: next });
   };
 
@@ -476,29 +497,17 @@ export default function GameView() {
         rewarded.current = token;
         const me = g.fighters[0]!;
         const won = g.over.winners.length === 1 && g.over.winners[0] === me.name;
-        // Only online matches pay out; coins and stats are credited by the backend from verified deaths.
-        if (!profile || g.mode !== "online") setLastReward(0);
-        else {
-          setLastReward(matchReward(me.kills, false));
+        // stats are credited by the backend from verified deaths in online matches
+        if (profile && g.mode === "online") {
           const session = net.current;
-          void (async () => {
-            if (won && session && await session.claimWin()) setLastReward(matchReward(me.kills, true));
-            await loadProfile();
-          })();
+          void (async () => { if (won && session) await session.claimWin(); await loadProfile(); })();
         }
       }
     }
   }, [g, g.over]);
-  // Predict level-ups during online matches: backend credits 50 XP per verified kill.
-  const levelBase = useRef({ key: "", xp: 0, level: 1 });
-  const [levelBanner, setLevelBanner] = useState<{ level: number; until: number } | null>(null);
-  if (profile && g.mode === "online" && !g.over) {
-    const key = `${net.current?.matchKey ?? ""}`;
-    if (levelBase.current.key !== key) levelBase.current = { key, xp: profile.xp, level: profile.level };
-    const predicted = levelFromXp(levelBase.current.xp + p.kills * XP_PER_KILL);
-    if (predicted > levelBase.current.level) { levelBase.current.level = predicted; setTimeout(() => setLevelBanner({ level: predicted, until: Date.now() + 10_000 }), 0); }
-  }
-  useEffect(() => { if (!levelBanner) return; const t = setTimeout(() => setLevelBanner(null), Math.max(0, levelBanner.until - Date.now())); return () => clearTimeout(t); }, [levelBanner]);
+  // weapon name/description card shown for a few seconds after boarding
+  const titanIntro = useRef({ inTitan: false, at: -10 });
+  if (p.inTitan !== titanIntro.current.inTitan) titanIntro.current = { inTitan: p.inTitan, at: p.inTitan ? g.time : -10 };
   const sorted = [...g.fighters].sort((a, b) => b.kills - a.kills);
   const paused = screen !== "playing" || !!g.over;
   if (paused) { /* freeze the sim while in menus */ }
@@ -528,7 +537,7 @@ export default function GameView() {
           {scoped && <div className="scope-overlay" aria-label="Scoped aim"><div className="scope-lens"><div className="scope-reticle-horizontal" /><div className="scope-reticle-vertical" /><div className="scope-center" /></div></div>}
           {aiming && !scoped && sight !== "focus" && <div className={`aim-sight aim-sight-${sight}`} aria-label={sight === "red-dot" ? "Red dot sight" : "Iron sights"}>{sight === "red-dot" ? <span className="aim-dot" /> : <><span className="iron-rear" /><span className="iron-front" /></>}</div>}
           <div className="pointer-events-none absolute left-1/2 top-1/2">
-            {(!aiming || sight === "focus") && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
+            {!p.inTitan && (!aiming || sight === "focus") && [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, y], i) => (
               <div key={i} className="absolute" style={{
                 background: settings.crossColor, boxShadow: "0 0 0 1px rgba(0,0,0,.6)",
                 width: x ? settings.crossSize : 2, height: y ? settings.crossSize : 2,
@@ -540,54 +549,10 @@ export default function GameView() {
           </div>
           {dmgRecent && <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_120px_rgba(220,40,20,0.55)]" />}
           {!p.alive && <div className="absolute inset-0 grid place-items-center bg-destructive/30 text-4xl font-display uppercase tracking-widest">Eliminated — respawning</div>}
-
-          <div className="absolute left-1/2 top-4 -translate-x-1/2 flex items-center gap-3 whitespace-nowrap font-display">
-            <div className="bg-card/80 px-3 py-1 text-lg">{p.kills} <span className="text-muted-foreground text-xs">/ {TUNING.KILLS_TO_WIN}</span></div>
-            <div className="bg-primary px-4 py-1 text-2xl text-primary-foreground">{timerText}</div>
-            <div className="bg-card/80 px-3 py-1 text-sm">Lead: {sorted[0]!.name} {sorted[0]!.kills}</div>
-          </div>
-          {levelBanner && <div role="status" aria-label="Level up" className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 border border-primary bg-primary px-6 py-2 text-center font-display uppercase text-primary-foreground shadow-lg">
-            <div className="text-xs tracking-widest">Level up</div><div className="text-3xl">Level {levelBanner.level}</div>
-            {SKINS.filter((sk) => sk.level === levelBanner.level).map((sk) => <div key={sk.id} className="text-xs">Unlocked skin: {sk.name}</div>)}
-            {levelBanner.level === MAX_LEVEL && <div className="text-xs">Secret weapon unlocked: {WEAPONS[10]!.name}</div>}
-          </div>}
-          <div aria-label="Current map" className="absolute left-1/2 top-16 -translate-x-1/2 bg-card/80 px-3 py-1 text-xs font-display uppercase">{MAP_NAMES[g.mapId]}</div>
-          {ns && <div className="absolute left-4 top-4 bg-card/80 px-3 py-1 font-display text-sm uppercase tracking-wider">{lobbyLabel(ns.code)} · {ns.roster.length}/{MAX_PLAYERS}{ns.match.status === "waiting" && ns.status === "connected" ? <div className="text-xs normal-case text-muted-foreground">Need 2 players to start</div> : null}</div>}
-          <div className="absolute right-4 top-4 space-y-1 text-right text-sm">
-            {g.feed.slice(-5).map((f, i) => <div key={i} className="bg-card/70 px-2 py-0.5">{f.text}</div>)}
-          </div>
-          <div className="absolute bottom-28 left-6 sm:bottom-6 font-display">
-            <div className="text-xs uppercase tracking-widest text-muted-foreground">Integrity</div>
-            <div className="mt-1 h-3 w-40 sm:w-64 bg-card/70"><div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, p.hp)}%` }} /></div>
-            <div className="mt-2 text-xs text-muted-foreground">
-              {p.sliding ? "SLIDING" : p.wallNormal ? "WALL-RUN" : p.grounded ? p.sprinting ? "SPRINTING" : "GROUND" : p.jumpsLeft ? "AIR · double jump ready" : "AIR"} · {speed.toFixed(1)} m/s
-            </div>
-            {p.gadget !== "none" && <div aria-label="Gadget status" className="mt-2 text-sm text-primary">
-              {keyLabel(settings.binds.grapple)} · {p.gadget !== "grapple" ? `${GADGET_NAMES[p.gadget]} · ${g.time < p.stimUntil ? `BOOST ${Math.ceil(p.stimUntil - g.time)}s · ` : g.time < p.cloakUntil ? `CLOAKED ${Math.ceil(p.cloakUntil - g.time)}s · ` : g.time < p.scanUntil ? `SCANNING ${Math.ceil(p.scanUntil - g.time)}s · ` : ""}${g.time < p.stimReadyAt ? `${Math.ceil(p.stimReadyAt - g.time)}s` : "READY"}` : `Grapple · ${p.grapple ? "ACTIVE" : g.time < p.grappleReadyAt ? `${Math.ceil(p.grappleReadyAt - g.time)}s` : "READY"}`}
-            </div>}
-          </div>
-          <div aria-label="Titan status" className="absolute bottom-40 left-1/2 -translate-x-1/2 text-center font-display sm:bottom-24">
-            {p.inTitan && p.titan ? <>
-              <div className="text-xs uppercase tracking-widest text-muted-foreground">{titanById(p.titanId).name} · hull</div>
-              <div className="mt-1 h-3 w-64 bg-card/70"><div className="h-full bg-primary" style={{ width: `${Math.max(0, p.titan.hp / titanById(p.titanId).hp * 100)}%` }} /></div>
-              <div className="mt-1 text-xs text-muted-foreground">{keyLabel(settings.binds.titan)} to disembark</div>
-            </> : p.titan ? <div className="bg-card/80 px-3 py-1 text-sm uppercase">
-              {g.time < p.titan.landAt ? `Titanfall in ${Math.ceil(p.titan.landAt - g.time)}s` : canEmbark(g, p) ? `${keyLabel(settings.binds.titan)} · Board ${titanById(p.titanId).name}` : `${titanById(p.titanId).name} ready · ${Math.round(Math.hypot(p.pos.x - p.titan.pos.x, p.pos.z - p.titan.pos.z))} m`}
-            </div> : <div className="w-48">
-              <div className="text-xs uppercase tracking-widest text-muted-foreground">{p.titanMeter >= 100 ? `${keyLabel(settings.binds.titan)} · Call ${titanById(p.titanId).name}` : `Titan ${Math.floor(p.titanMeter)}%`}</div>
-              <div className="mt-1 h-1.5 bg-card/70"><div className="h-full bg-primary" style={{ width: `${p.titanMeter}%` }} /></div>
-            </div>}
-          </div>
-          {p.inTitan ? <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{p.titanReloadUntil ? "··" : p.titanAmmo}<span className="text-xl text-muted-foreground"> / {titanWeapon(p).mag}</span></div>
-            <div className="text-sm uppercase tracking-widest">{titanWeapon(p).name} <span className="text-muted-foreground">{titanWeapon(p).cls}</span></div>
-          </div> : <div className="absolute bottom-6 right-6 text-right font-display">
-            <div className="text-5xl">{w.melee ? (g.time < p.nextShot ? "··" : "READY") : <>{p.reloadUntil ? "··" : p.ammo[p.weapon] ?? 0}<span className="text-xl text-muted-foreground"> / {weaponStats(p, p.weapon)?.mag ?? w.mag}</span></>}</div>
-            <div className="text-sm uppercase tracking-widest">{w.name} <span className="text-muted-foreground">{w.cls}</span></div>
-            <div className="mt-2 flex flex-wrap justify-end gap-3" aria-label="Equipped weapons">
-              {LOADOUT_SLOTS.map((slot, i) => <span key={slot} className={`border-b-2 py-1 text-xs ${p.weapon === p.loadout[slot] ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{i + 1} · {WEAPONS[p.loadout[slot]]?.name}</span>)}
-            </div>
-          </div>}
+          {p.inTitan && p.titan
+            ? <TitanHud g={g} p={p} binds={settings.binds} timerText={timerText} leader={sorted[0]!} lobbyText={ns ? `${lobbyLabel(ns.code)} · ${ns.roster.length}/${MAX_PLAYERS}` : MAP_NAMES[g.mapId]} introAt={titanIntro.current.at} />
+            : <PilotHud g={g} p={p} binds={settings.binds} timerText={timerText} leader={sorted[0]!} lobbyText={ns ? `${lobbyLabel(ns.code)} · ${ns.roster.length}/${MAX_PLAYERS}` : MAP_NAMES[g.mapId]} />}
+          {ns && ns.match.status === "waiting" && ns.status === "connected" && <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 font-display text-sm uppercase text-hud">Need 2 players to start</div>}
           {showBoard && <Board g={g} />}
         </>
       )}
@@ -596,9 +561,7 @@ export default function GameView() {
         <Overlay>
           <h2 className="font-display text-5xl uppercase">{g.over.winners.length > 1 ? "Draw" : g.over.winners[0] === "You" ? "Victory" : `${g.over.winners[0] ?? ""} wins`}</h2>
           <p className="text-muted-foreground">{g.over.reason}</p>
-          {!profile ? <p className="text-sm text-muted-foreground">Sign in to earn GammaCoins.</p>
-            : g.mode !== "online" ? <p className="text-sm text-muted-foreground">Bot matches don't earn GammaCoins or count toward stats.</p>
-            : <p className="font-display text-2xl uppercase text-primary">≈ +{lastReward} GammaCoins</p>}
+          {g.mode !== "online" && <p className="text-sm text-muted-foreground">Bot matches don't count toward stats.</p>}
           <Board g={g} inline />
           {ns ? (
             <>
@@ -625,58 +588,49 @@ export default function GameView() {
       )}
 
       {screen === "menu" && (
-        <div className="absolute inset-0 flex flex-col md:flex-row bg-background/85 backdrop-blur-sm">
-          <div className="flex shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border bg-card/60 p-4 md:w-80 md:flex-col md:items-stretch md:border-b-0 md:border-r md:p-8">
-            <h1 className="hidden md:block font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
-            <p className="hidden md:block mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
+        <div className="absolute inset-0 flex flex-col bg-lobby md:flex-row">
+          <LobbyScene titan={settings.titan} skin={wallet.equipped} />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-lobby via-transparent to-lobby/70" />
+          <nav className="relative flex shrink-0 flex-row flex-wrap items-center gap-1 p-4 md:w-72 md:flex-col md:items-stretch md:p-8" aria-label="Main menu">
+            <h1 className="hidden font-display text-5xl uppercase leading-none tracking-tight text-hud md:block">Project<br /><span className="text-hud-warn">Gamma</span></h1>
+            <p className="mb-8 mt-2 hidden text-xs uppercase tracking-[0.3em] text-hud/60 md:block">Alpha 0.4 · online FFA</p>
             {(["play", "loadout", "skins", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
-                className={`px-3 py-2 text-left font-display text-base md:text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
+                className={`lobby-nav-item px-4 py-2 text-left font-display text-base uppercase tracking-[0.15em] transition-colors md:text-2xl ${tab === t ? "bg-hud text-hud-panel" : "text-hud hover:bg-hud/15"}`}>{t}</button>
             ))}
-          </div>
-          <div className="flex-1 overflow-auto p-4 md:p-10">
+            <div className="mt-auto hidden border-l-2 border-hud-accent pl-3 md:block">
+              <div className="font-display text-xl uppercase text-hud">{name}</div>
+              <div className="text-xs uppercase tracking-widest text-hud/60">{titanById(settings.titan).name} · {skinById(wallet.equipped).name}</div>
+            </div>
+          </nav>
+          <div className={`relative flex flex-1 overflow-hidden p-4 md:p-8 ${tab === "play" ? "items-end justify-end" : "justify-end"}`}>
+          <div className={`w-full overflow-auto border-l-2 border-hud-accent bg-hud-panel/85 p-5 text-hud backdrop-blur-sm md:p-7 ${tab === "play" ? "max-w-sm" : "max-w-xl"}`}>
             {tab === "play" && (
-              <div className="max-w-xl space-y-5">
-                <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
-                <p className="text-muted-foreground">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes. Join one of the four lobbies or practice against bots.</p>
-                <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
-                  <li><b>WASD</b> move</li><li><b>Mouse</b> aim / fire</li>
-                  <li><b>Space</b> jump · double jump</li><li><b>Run into a wall mid-air</b> wall-run</li>
-                  <li><b>Space on wall</b> kick off, keep speed</li><li><b>1 / 2 / 3</b> primary / secondary / melee</li>
-                  <li><b>Ctrl</b> slide · <b>R</b> reload</li><li><b>{keyLabel(settings.binds.grapple)}</b> gadget</li><li><b>3 · Mouse</b> knife strike</li>
-                  <li><b>Tab</b> scoreboard</li><li><b>Esc</b> pause</li>
-                </ul>
+              <div className="space-y-4">
+                <h2 className="font-display text-3xl uppercase">Free-for-all</h2>
+                <p className="text-sm text-hud/70">First to {TUNING.KILLS_TO_WIN} kills or most kills after 5 minutes on {MAP_NAMES.exoplanet}.</p>
                 <label className="block text-sm">Callsign
-                  <input className="mt-1 block w-64 border border-input bg-card px-3 py-2 disabled:opacity-60" maxLength={16} value={name} disabled={!profile}
+                  <input className="mt-1 block w-full border border-hud/30 bg-hud-panel px-3 py-2 disabled:opacity-60" maxLength={16} value={name} disabled={!profile}
                     onChange={(e) => setName(e.target.value)} onBlur={() => void savePlayer({ name })} />
-                  {!profile && <span className="mt-1 block text-xs text-muted-foreground">Sign in to change your callsign.</span>}</label>
-                <div className="space-y-3 border border-border p-4">
-                  <div className="font-display text-lg uppercase">Online · up to {MAX_PLAYERS} players</div>
-                  <table className="w-full text-left text-sm" aria-label="Server browser">
-                    <thead className="text-xs uppercase text-muted-foreground"><tr><th className="py-1">Lobby</th><th>Players</th><th>Map</th><th>Status</th><th /></tr></thead>
-                    <tbody>
-                      {(lobbies ?? []).map((l) => {
-                        const full = l.players >= MAX_PLAYERS;
-                        const st = l.status === "live" ? `Live · ${Math.floor(l.remaining / 60)}:${String(l.remaining % 60).padStart(2, "0")} left` : l.status === "ended" ? "Post-game" : l.status === "waiting" ? "Waiting for players" : "Empty";
-                        return (
-                          <tr key={l.code} className="border-t border-border">
-                            <td className="py-2 font-display text-lg uppercase">{lobbyLabel(l.code)}</td>
-                            <td>{l.players}/{MAX_PLAYERS}</td>
-                            <td>{l.players > 0 ? MAP_NAMES[l.mapId] : "—"}</td>
-                            <td className="text-muted-foreground">{st}</td>
-                            <td className="text-right"><button className="btn-primary" disabled={full} onClick={() => startOnline(l.code)}>{full ? "Full" : "Join"}</button></td>
-                          </tr>);
-                      })}
-                      {!lobbies && <tr><td colSpan={5} className="py-2 text-muted-foreground">Loading lobbies…</td></tr>}
-                    </tbody>
-                  </table>
-                  {netMsg && <p className="text-sm text-primary">{netMsg}</p>}
+                  {!profile && <span className="mt-1 block text-xs text-hud/60">Sign in to change your callsign.</span>}</label>
+                <div aria-label="Server browser" className="space-y-2">
+                  {(lobbies ?? []).map((l) => {
+                    const full = l.players >= MAX_PLAYERS;
+                    const st = l.status === "live" ? `Live · ${Math.floor(l.remaining / 60)}:${String(l.remaining % 60).padStart(2, "0")} left` : l.status === "ended" ? "Post-game" : l.status === "waiting" ? "Waiting for players" : "Empty";
+                    return <div key={l.code} className="border border-hud/30 p-3">
+                      <div className="flex items-baseline justify-between font-display uppercase"><span className="text-xl">{lobbyLabel(l.code)}</span><span className="text-hud/70">{l.players}/{MAX_PLAYERS}</span></div>
+                      <div className="text-xs text-hud/60">{l.players > 0 ? MAP_NAMES[l.mapId] : MAP_NAMES.exoplanet} · {st}</div>
+                      <button className="lobby-nav-item mt-3 w-full bg-hud-warn px-4 py-3 font-display text-xl uppercase tracking-widest text-hud-panel hover:brightness-110 disabled:opacity-50" disabled={full} onClick={() => startOnline(l.code)}>{full ? "Full" : "Join match"}</button>
+                    </div>;
+                  })}
+                  {!lobbies && <p className="text-sm text-hud/60">Loading lobby…</p>}
+                  {netMsg && <p className="text-sm text-hud-warn">{netMsg}</p>}
                 </div>
-                <button className="btn-ghost" onClick={startMatch}>Practice offline vs bots</button>
+                <button className="w-full border border-hud/40 px-4 py-2 font-display uppercase tracking-widest hover:bg-hud/15" onClick={startMatch}>Practice vs bots</button>
+                <p className="text-[11px] leading-relaxed text-hud/50">WASD move · Space jump / double jump / titan dash · Ctrl slide · {keyLabel(settings.binds.grapple)} gadget · {keyLabel(settings.binds.titan)} titan · Tab scores · Esc pause</p>
               </div>
             )}
             {tab === "loadout" && (() => {
-              const level = profile?.level ?? 1;
               const gadgetName = (gd: Gadget) => GADGET_NAMES[gd];
               const gadgetDesc = (gd: Gadget) => ({
                 grapple: "32 m range · 1.2s cooldown",
@@ -693,7 +647,7 @@ export default function GameView() {
                 { key: "gadget", label: "gadget", title: gadgetName(settings.gadget), sub: gadgetDesc(settings.gadget) },
                 { key: "titan", label: "titan", title: titanById(settings.titan).name, sub: titanDesc(settings.titan) },
               ];
-              return <div className="max-w-2xl space-y-3">
+              return <div className="space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
                 {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests use the default kit. <button className="underline" onClick={() => setTab("account")}>Sign in</button> to customise your loadout.</p>}
                 <div className="divide-y divide-border border border-border">
@@ -704,12 +658,12 @@ export default function GameView() {
                     return <section key={row.key} aria-label={row.label}>
                       <button type="button" aria-expanded={expanded} disabled={!profile} onClick={() => setOpen(expanded ? null : row.key)}
                         className={`flex w-full items-center gap-4 px-4 py-3 text-left ${expanded ? "bg-primary/10" : "hover:bg-secondary"} disabled:cursor-default disabled:hover:bg-transparent`}>
-                        <span className="w-6 font-display text-sm text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="grid w-16 shrink-0 place-items-center text-hud" aria-hidden>{row.weapon !== undefined ? <WeaponIcon id={row.weapon} width={60} /> : row.key === "gadget" ? <GadgetIcon gadget={settings.gadget} /> : <TitanGlyph size={30} />}</span>
                         <span className="hidden w-24 shrink-0 font-display text-xs uppercase tracking-widest text-muted-foreground sm:block">{row.label}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block font-display text-xl uppercase leading-tight">{row.title}</span>
                           <span className="block truncate text-xs text-muted-foreground">{row.sub}</span>
-                          {slots.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{slots.map((sl) => <span key={sl} className={`border px-1.5 text-[10px] uppercase ${att[sl] ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{attachmentById(att[sl])?.name ?? `No ${SLOT_LABEL[sl].toLowerCase()}`}</span>)}</span>}
+                          {slots.length > 0 && (() => { const cur = attachmentById(Object.values(att)[0]); return <span className={`mt-1 inline-block border px-1.5 text-[10px] uppercase ${cur ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{cur?.name ?? "No attachment"}</span>; })()}
                         </span>
                         {profile && <span className="text-xs text-primary">{expanded ? "Close ▴" : "Edit ▾"}</span>}
                       </button>
@@ -724,21 +678,21 @@ export default function GameView() {
                             ? GADGETS.map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
                                 onClick={() => { setSettings({ ...settings, gadget: gd }); void savePlayer({ gadget: gd }); }}
                                 className={`border px-3 py-1.5 font-display text-sm uppercase ${settings.gadget === gd ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>{gadgetName(gd)}</button>)
-                            : SLOT_WEAPONS[row.key as keyof Loadout].filter((id) => weaponUnlocked(id, level)).map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
+                            : SLOT_WEAPONS[row.key as keyof Loadout].map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
                                 onClick={() => selectWeapon(row.key as keyof Loadout, id)}
                                 className={`border px-3 py-1.5 text-left ${row.weapon === id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
                                 <span className="block font-display text-sm uppercase">{WEAPONS[id]!.name}</span><span className="block text-[10px] opacity-80">{WEAPONS[id]!.cls}</span></button>)}
                         </div>
                         {slots.length > 0 && <div className="space-y-2 border-t border-border pt-3" aria-label="Attachments">
                           <div className="font-display text-xs uppercase tracking-widest text-muted-foreground">Attachments · {WEAPONS[row.weapon!]!.name}</div>
-                          {slots.map((sl) => <div key={sl} className="flex flex-wrap items-center gap-2">
-                            <span className="w-20 text-xs uppercase text-muted-foreground">{SLOT_LABEL[sl]}</span>
-                            <button type="button" aria-pressed={!att[sl]} onClick={() => void setAttachment(row.weapon!, sl, null)} className={`border px-2 py-1 text-xs ${!att[sl] ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
-                            {ATTACHMENTS.filter((a) => a.slot === sl && attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const locked = a.level > level; return <button key={a.id} type="button" disabled={locked} aria-pressed={att[sl] === a.id} title={attachmentDesc(WEAPONS[row.weapon!], a)}
-                              onClick={() => void setAttachment(row.weapon!, sl, a.id)}
-                              className={`border px-2 py-1 text-left text-xs ${att[sl] === a.id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"} disabled:opacity-40`}>
-                              {a.name} <span className="opacity-75">· {locked ? `Lv ${a.level}` : attachmentDesc(WEAPONS[row.weapon!], a)}</span></button>; })}
-                          </div>)}
+                          <p className="text-[11px] text-muted-foreground">One attachment per weapon.</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button type="button" aria-pressed={!Object.keys(att).length} onClick={() => void setAttachment(row.weapon!, "muzzle", null)} className={`border px-2 py-1 text-xs ${!Object.keys(att).length ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
+                            {ATTACHMENTS.filter((a) => attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const on = att[a.slot] === a.id; return <button key={a.id} type="button" aria-pressed={on} title={attachmentDesc(WEAPONS[row.weapon!], a)}
+                              onClick={() => void setAttachment(row.weapon!, a.slot, a.id)}
+                              className={`border px-2 py-1 text-left text-xs ${on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
+                              {a.name} <span className="opacity-75">· {attachmentDesc(WEAPONS[row.weapon!], a)}</span></button>; })}
+                          </div>
                         </div>}
                       </div>}
                     </section>;
@@ -747,37 +701,31 @@ export default function GameView() {
               </div>;
             })()}
             {tab === "skins" && (
-              <div className="max-w-2xl space-y-3">
+              <div className="space-y-3">
                 <h2 className="font-display text-3xl uppercase">Skins</h2>
-                <p className="text-xs text-muted-foreground">Skins are level rewards. Earn {XP_PER_KILL} XP per online kill.</p>
-                {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests don't level up or unlock skins. <button className="underline" onClick={() => setTab("account")}>Create an account</button> to start leveling.</p>}
+                <p className="text-xs text-muted-foreground">Every skin is unlocked for everyone.</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SKINS.map((sk) => {
                     const owned = wallet.owned.includes(sk.id), equipped = wallet.equipped === sk.id;
-                    return <Button key={sk.id} variant="ghost" disabled={!profile || !owned} aria-label={`${owned ? "Equip" : "Locked"} ${sk.name}`}
+                    return <Button key={sk.id} variant="ghost" disabled={!owned} aria-label={`${owned ? "Equip" : "Locked"} ${sk.name}`}
                       onClick={async () => {
-                        if (owned) { setWallet(equipSkin(wallet, sk.id)); void savePlayer({ equipped: sk.id }); }
+                        if (owned) { setWallet(equipSkin(wallet, sk.id)); if (profile) void savePlayer({ equipped: sk.id }); }
                       }}
                       className={`h-auto min-h-20 justify-start gap-3 rounded-none border px-4 py-3 text-left whitespace-normal ${equipped ? "border-primary bg-primary/10" : "border-border"}`}>
                       <span className="h-12 w-8 shrink-0 rounded-full border border-border" style={{ background: sk.body, boxShadow: `inset 0 -6px 0 ${sk.visor}` }} />
                       <span className="flex flex-col"><span className="font-display text-lg uppercase">{sk.name}</span>
-                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : owned ? "Owned · click to equip" : `Unlocks at level ${sk.level}`}</span></span>
+                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : "Click to equip"}</span></span>
                     </Button>;
                   })}
                 </div>
               </div>
             )}
             {tab === "account" && (
-              <div className="max-w-md space-y-4">
+              <div className="space-y-4">
                 <h2 className="font-display text-3xl uppercase">Account</h2>
                 {profile ? (
                   <div className="space-y-3 border border-border p-4">
                     <p>Signed in as <b className="text-primary">{profile.username}</b></p>
-                    <p className="text-sm text-muted-foreground">{wallet.coins} GC · {wallet.owned.length} skins unlocked</p>
-                    {(() => { const lp = levelProgress(profile.xp); return <div aria-label="Account level" className="space-y-1">
-                      <div className="flex justify-between font-display uppercase"><span className="text-2xl">Level {lp.level}</span><span className="text-sm text-muted-foreground">{lp.need ? `${lp.into} / ${lp.need} XP` : "Max level"}</span></div>
-                      <div className="h-2 bg-card"><div className="h-full bg-primary" style={{ width: `${lp.need ? (lp.into / lp.need) * 100 : 100}%` }} /></div>
-                    </div>; })()}
                     <dl aria-label="Career stats" className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
                       {[["Kills", profile.stats.kills], ["Deaths", profile.stats.deaths], ["K/D", kdRatio(profile.stats)], ["Assists", profile.stats.assists], ["Damage", profile.stats.damage]].map(([k, v]) => (
                         <div key={k} className="bg-card/60 px-2 py-2"><dt className="text-xs uppercase text-muted-foreground">{k}</dt><dd className="font-display text-2xl">{v}</dd></div>))}
@@ -787,7 +735,7 @@ export default function GameView() {
                   </div>
                 ) : (
                   <form className="space-y-3 border border-border p-4" onSubmit={(e) => { e.preventDefault(); void submitAuth(); }}>
-                    <p className="text-sm text-muted-foreground">No email needed. Accounts earn GammaCoins, level up to unlock skins, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
+                    <p className="text-sm text-muted-foreground">No email needed. Accounts track career stats, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
                     <div className="flex gap-2">{(["signin", "signup"] as const).map((m) => <button type="button" key={m} onClick={() => { setAuthMode(m); setAuthMsg(""); }}
                       className={`px-3 py-1 font-display uppercase ${authMode === m ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{m === "signin" ? "Sign in" : "Create account"}</button>)}</div>
                     <label className="block text-sm">Name<input className="mt-1 block w-full border border-input bg-card px-3 py-2" maxLength={16} autoComplete="username" value={authUser} onChange={(e) => setAuthUser(e.target.value)} /></label>
@@ -800,7 +748,7 @@ export default function GameView() {
             )}
             {tab === "admin" && isAdmin && <AdminPanel />}
             {tab === "settings" && (
-              <div className="max-w-lg space-y-6">
+              <div className="space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
@@ -832,6 +780,7 @@ export default function GameView() {
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       )}

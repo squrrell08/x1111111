@@ -74,16 +74,21 @@ export const TUNING = {
   TITAN_HEIGHT: 4.5,
   TITAN_EYE: 4,
   TITAN_EJECT_V: 18,
+  /** titan dash: Space spends a charge */
+  TITAN_DASH_SPEED: 24,
+  TITAN_DASH_CHARGES: 2,
+  TITAN_DASH_RECHARGE: 5,
+  TITAN_DASH_TIME: 0.25,
 };
 
 export type TitanId = "ion" | "legion" | "ronin";
-export type TitanSpec = { id: TitanId; name: string; cls: string; hp: number; speed: number; weapon: Weapon };
+export type TitanSpec = { id: TitanId; name: string; cls: string; desc: string; hp: number; speed: number; weapon: Weapon };
 export const TITANS: TitanSpec[] = [
-  { id: "ion", name: "Ion", cls: "Balanced", hp: 2500, speed: 7,
+  { id: "ion", name: "Arclight", cls: "Balanced", desc: "Rapid energy bolts with a long reach.", hp: 2500, speed: 7,
     weapon: { name: "Splitter Rifle", cls: "Titan rifle", damage: 45, rpm: 400, mag: 40, reload: 2.5, spread: 0.01, pellets: 1, auto: true, range: 160 } },
-  { id: "legion", name: "Legion", cls: "Heavy", hp: 3500, speed: 5.5,
+  { id: "legion", name: "Bulwark", cls: "Heavy", desc: "Spinning cannon that shreds at mid range.", hp: 3500, speed: 5.5,
     weapon: { name: "Predator Cannon", cls: "Titan minigun", damage: 30, rpm: 900, mag: 100, reload: 4, spread: 0.03, pellets: 1, auto: true, range: 140 } },
-  { id: "ronin", name: "Ronin", cls: "Assault", hp: 1800, speed: 9.5,
+  { id: "ronin", name: "Wraith", cls: "Assault", desc: "Wide shotgun blasts for close brawls.", hp: 1800, speed: 9.5,
     weapon: { name: "Leadwall", cls: "Titan shotgun", damage: 22, rpm: 110, mag: 6, reload: 2.2, spread: 0.06, pellets: 8, auto: false, range: 45 } },
 ];
 export const titanById = (id: unknown) => TITANS.find((t) => t.id === id) ?? TITANS[0]!;
@@ -307,6 +312,8 @@ export type Fighter = {
   cloakUntil: number; scanUntil: number; cloaked?: boolean;
   titanId: TitanId; titanMeter: number; titan: TitanUnit | null; inTitan: boolean; titanHeld: boolean;
   titanAmmo: number; titanNextShot: number; titanReloadUntil: number;
+  /** dash charges (fractional while recharging) and the active dash end time */
+  titanDash: number; titanDashUntil: number; titanJumpHeld: boolean;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
@@ -374,7 +381,7 @@ function newFighter(id: number, name: string): Fighter {
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
-    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0,
+    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 2, titanDashUntil: 0, titanJumpHeld: false,
   };
 }
 
@@ -493,7 +500,7 @@ export function embark(g: Game, f: Fighter) {
   if (!canEmbark(g, f) || !f.titan) return false;
   f.inTitan = true; f.pos = { ...f.titan.pos }; f.yaw = f.titan.yaw; f.vel = { x: 0, y: 0, z: 0 };
   f.grapple = null; f.sliding = false; f.wallNormal = null; f.sprinting = false; f.cloakUntil = 0;
-  const w = titanById(f.titanId).weapon; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5;
+  const w = titanById(f.titanId).weapon; f.titanDash = TUNING.TITAN_DASH_CHARGES; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5;
   return true;
 }
 export function disembark(f: Fighter) {
@@ -731,7 +738,16 @@ function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
   let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
   const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
   const speed = spec.speed * (inp.sprint && inp.fwd > 0 ? 1.4 : 1);
-  const k = 1 - Math.exp(-6 * dt);
+  const T = TUNING;
+  f.titanDash = Math.min(T.TITAN_DASH_CHARGES, f.titanDash + dt / T.TITAN_DASH_RECHARGE);
+  const dashPressed = inp.jump && !f.titanJumpHeld; f.titanJumpHeld = inp.jump;
+  if (dashPressed && f.titanDash >= 1) {
+    // dash toward the held direction, or forward when standing still
+    const dx = wl > 0.01 ? wx : -sy, dz = wl > 0.01 ? wz : -cy, dl = Math.hypot(dx, dz) || 1;
+    f.titanDash -= 1; f.titanDashUntil = g.time + T.TITAN_DASH_TIME;
+    f.vel.x = dx / dl * T.TITAN_DASH_SPEED; f.vel.z = dz / dl * T.TITAN_DASH_SPEED;
+  }
+  const k = g.time < f.titanDashUntil ? 0 : 1 - Math.exp(-6 * dt);
   f.vel.x += (wx * speed - f.vel.x) * k; f.vel.z += (wz * speed - f.vel.z) * k;
   f.vel.y -= TUNING.GRAVITY * dt;
   moveAxis(g, f, "x", f.vel.x * dt); moveAxis(g, f, "z", f.vel.z * dt);

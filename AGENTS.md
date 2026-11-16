@@ -46,3 +46,5 @@ use the editor.
 - Account XP/levels and level-locked unlocks (skins, rail gun) live in pure `src/game/progression.ts`; the killer claims kill XP via `credit_kill` (live 2+ player lobby, rate-capped), `report_death` credits assist XP and re-checks unlocks in `save_player` so clients can't equip locked items.
 - Weapon attachments live in pure `src/game/attachments.ts` and are applied via `weaponStats()` in the simulation; the backend `save_attachments` re-checks unlock levels, and `claim_win` credits win XP.
 - Titan rules (meter, call-in, embark, hull damage, ejection) live in the pure simulation; titan state rides player snapshots and hull damage reuses shooter-owned hit events. Chosen chassis is saved with local settings, not the backend.
+- HUDs live in `src/game/Hud.tsx` (pilot + titan, presentation only) with icons in `HudIcons.tsx`; titan/pilot models shared via `Models.tsx` so the lobby backdrop and in-game titans stay identical.
+- Progression is switched off by treating every account as max level (client `profileFromRow` and backend `player_level()`); XP code is kept so leveling can return later.
