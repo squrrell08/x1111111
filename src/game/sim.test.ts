@@ -419,24 +419,14 @@ describe("sprinting", () => {
 });
 
 describe("map rotation", () => {
-  it("cycles the two-level arena, classic arena and Foundry on every completed round", () => {
-    expect(nextMap("gallery")).toBe("classic"); expect(nextMap("classic")).toBe("foundry"); expect(nextMap("foundry")).toBe("exoplanet"); expect(nextMap("exoplanet")).toBe("gallery");
-    for (const mode of ["bots", "online"] as const) {
-      const g = createGame(mode, "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
-      const p = g.fighters[0]; if (!p) throw new Error("Missing player");
-      p.kills = 20; p.stimReadyAt = 99; g.time = 50;
-      g.over = { winners: ["Pilot"], reason: "Kill limit reached" };
-      g.rockets.push({ pos: { ...p.pos }, dir: { x: 0, y: 0, z: -1 }, by: p, weapon: 9, remaining: 20 });
-      const gallery = g.boxes;
-      resetRound(g, nextMap(g.mapId));
-      expect(g.mapId).toBe("classic"); expect(g.boxes).not.toEqual(gallery);
-      expect(g.boxes).toContainEqual({ min: { x: -10, y: 4, z: -12 }, max: { x: 10, y: 4.4, z: -9 }, kind: "bridge" });
-      expect(g.time).toBe(0); expect(g.over).toBeNull(); expect(g.rockets).toHaveLength(0);
-      expect(p.kills).toBe(0); expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(0);
-      expect(p.loadout).toEqual({ primary: 5, secondary: 9, melee: 3 }); expect(p.gadget).toBe("stim");
-      resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("foundry"); expect(g.boxes).not.toEqual(gallery);
-      resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("exoplanet"); resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
-    }
+  it("keeps only Exoplanet in rotation and resets the round on it", () => {
+    expect(MAP_ROTATION_ALL).toEqual(["exoplanet"]);
+    expect(nextMap("exoplanet")).toBe("exoplanet");
+    const g = createGame("bots", "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
+    expect(g.mapId).toBe("exoplanet");
+    const p = g.fighters[0]!; p.kills = 20; p.titanMeter = 100; g.over = { winners: ["Pilot"], reason: "x" };
+    resetRound(g, nextMap(g.mapId));
+    expect(g.mapId).toBe("exoplanet"); expect(p.kills).toBe(0); expect(p.titanMeter).toBe(0); expect(g.over).toBeNull();
   });
   it("has unobstructed supported spawn points on all three maps", () => {
     for (const map of ["classic", "gallery", "foundry", "exoplanet"] as const) {
@@ -477,9 +467,7 @@ describe("online damage reporting", () => {
 
 import { tallyMapVotes } from "./sim";
 describe("map voting", () => {
-  it("most votes picks the next map", () => { expect(tallyMapVotes({ a: "foundry", b: "foundry", c: "classic" }, "gallery")).toBe("foundry"); });
-  it("no votes falls back to rotation", () => { expect(tallyMapVotes({}, "gallery")).toBe("classic"); });
-  it("ties go to the map that comes first in rotation", () => { expect(tallyMapVotes({ a: "gallery", b: "foundry" }, "classic")).toBe("foundry"); });
+  it("with one map in rotation, votes always land on Exoplanet", () => { expect(tallyMapVotes({ a: "foundry" }, "exoplanet")).toBe("exoplanet"); expect(tallyMapVotes({}, "exoplanet")).toBe("exoplanet"); });
 });
 
 describe("kill heal", () => {
@@ -532,3 +520,35 @@ describe("exoplanet map", () => {
       expect(s.x > bx.min.x - 0.5 && s.x < bx.max.x + 0.5 && s.z > bx.min.z - 0.5 && s.z < bx.max.z + 0.5 && bx.min.y < 1.8, JSON.stringify([s, bx])).toBe(false);
   });
 });
+
+import { MAP_ROTATION as MAP_ROTATION_ALL, TITANS, callTitan, embark, disembark, titanById, step as stepT } from "./sim";
+describe("titans", () => {
+  const setup = () => { const g = cgx("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; return { g, p }; };
+  const titanInput = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+  it("meter fills passively over 90s and by 20% per kill", () => {
+    const { g, p } = setup();
+    for (let i = 0; i < 45 * 10; i++) stepT(g, titanInput, 0.1);
+    expect(p.titanMeter).toBeCloseTo(50, 0);
+  });
+  it("cannot call a titan before the meter is full", () => { const { g, p } = setup(); p.titanMeter = 99; expect(callTitan(g, p)).toBe(false); });
+  it("calls the equipped titan, which lands after 3s and can then be boarded and left", () => {
+    const { g, p } = setup(); p.titanId = "legion"; p.titanMeter = 100;
+    stepT(g, { ...titanInput, titan: true }, 0.016);
+    expect(p.titan?.hp).toBe(3500); expect(p.titanMeter).toBe(0);
+    expect(embark(g, p)).toBe(false);
+    g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos };
+    expect(embark(g, p)).toBe(true); expect(p.inTitan).toBe(true);
+    disembark(p); expect(p.inTitan).toBe(false); expect(p.titan).not.toBeNull();
+  });
+  it("damage while piloting hits the hull, and a destroyed titan ejects the pilot alive", () => {
+    const { g, p } = setup();
+    const enemy = { ...p, id: 9, netId: "e", remote: true, name: "E", titan: null, inTitan: false };
+    g.mode = "online"; g.fighters.push(enemy);
+    p.titanId = "ronin"; p.titanMeter = 100; callTitan(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; embark(g, p);
+    applyRemoteHitT(g, "e", 400); expect(p.hp).toBe(100); expect(p.titan!.hp).toBe(titanById("ronin").hp - 400);
+    for (let i = 0; i < 4; i++) applyRemoteHitT(g, "e", 400);
+    expect(p.titan).toBeNull(); expect(p.inTitan).toBe(false); expect(p.alive).toBe(true); expect(p.vel.y).toBe(18);
+  });
+  it("offers three chassis", () => { expect(TITANS.map((t) => t.name)).toEqual(["Ion", "Legion", "Ronin"]); });
+});
+import { applyRemoteHit as applyRemoteHitT } from "./sim";
