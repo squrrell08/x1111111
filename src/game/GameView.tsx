@@ -631,7 +631,6 @@ export default function GameView() {
               </div>
             )}
             {tab === "loadout" && (() => {
-              const level = profile?.level ?? 1;
               const gadgetName = (gd: Gadget) => GADGET_NAMES[gd];
               const gadgetDesc = (gd: Gadget) => ({
                 grapple: "32 m range · 1.2s cooldown",
@@ -648,7 +647,7 @@ export default function GameView() {
                 { key: "gadget", label: "gadget", title: gadgetName(settings.gadget), sub: gadgetDesc(settings.gadget) },
                 { key: "titan", label: "titan", title: titanById(settings.titan).name, sub: titanDesc(settings.titan) },
               ];
-              return <div className="max-w-2xl space-y-3">
+              return <div className="space-y-3">
                 <h2 className="font-display text-3xl uppercase">Loadout</h2>
                 {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests use the default kit. <button className="underline" onClick={() => setTab("account")}>Sign in</button> to customise your loadout.</p>}
                 <div className="divide-y divide-border border border-border">
@@ -659,12 +658,12 @@ export default function GameView() {
                     return <section key={row.key} aria-label={row.label}>
                       <button type="button" aria-expanded={expanded} disabled={!profile} onClick={() => setOpen(expanded ? null : row.key)}
                         className={`flex w-full items-center gap-4 px-4 py-3 text-left ${expanded ? "bg-primary/10" : "hover:bg-secondary"} disabled:cursor-default disabled:hover:bg-transparent`}>
-                        <span className="w-6 font-display text-sm text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="grid w-16 shrink-0 place-items-center text-hud" aria-hidden>{row.weapon !== undefined ? <WeaponIcon id={row.weapon} width={60} /> : row.key === "gadget" ? <GadgetIcon gadget={settings.gadget} /> : <TitanGlyph size={30} />}</span>
                         <span className="hidden w-24 shrink-0 font-display text-xs uppercase tracking-widest text-muted-foreground sm:block">{row.label}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block font-display text-xl uppercase leading-tight">{row.title}</span>
                           <span className="block truncate text-xs text-muted-foreground">{row.sub}</span>
-                          {slots.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{slots.map((sl) => <span key={sl} className={`border px-1.5 text-[10px] uppercase ${att[sl] ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{attachmentById(att[sl])?.name ?? `No ${SLOT_LABEL[sl].toLowerCase()}`}</span>)}</span>}
+                          {slots.length > 0 && (() => { const cur = attachmentById(Object.values(att)[0]); return <span className={`mt-1 inline-block border px-1.5 text-[10px] uppercase ${cur ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{cur?.name ?? "No attachment"}</span>; })()}
                         </span>
                         {profile && <span className="text-xs text-primary">{expanded ? "Close ▴" : "Edit ▾"}</span>}
                       </button>
@@ -679,21 +678,21 @@ export default function GameView() {
                             ? GADGETS.map((gd) => <button key={gd} type="button" aria-label={`Equip ${gd === "none" ? "no gadget" : gadgetName(gd)}`} aria-pressed={settings.gadget === gd}
                                 onClick={() => { setSettings({ ...settings, gadget: gd }); void savePlayer({ gadget: gd }); }}
                                 className={`border px-3 py-1.5 font-display text-sm uppercase ${settings.gadget === gd ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>{gadgetName(gd)}</button>)
-                            : SLOT_WEAPONS[row.key as keyof Loadout].filter((id) => weaponUnlocked(id, level)).map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
+                            : SLOT_WEAPONS[row.key as keyof Loadout].map((id) => <button key={id} type="button" aria-pressed={row.weapon === id}
                                 onClick={() => selectWeapon(row.key as keyof Loadout, id)}
                                 className={`border px-3 py-1.5 text-left ${row.weapon === id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
                                 <span className="block font-display text-sm uppercase">{WEAPONS[id]!.name}</span><span className="block text-[10px] opacity-80">{WEAPONS[id]!.cls}</span></button>)}
                         </div>
                         {slots.length > 0 && <div className="space-y-2 border-t border-border pt-3" aria-label="Attachments">
                           <div className="font-display text-xs uppercase tracking-widest text-muted-foreground">Attachments · {WEAPONS[row.weapon!]!.name}</div>
-                          {slots.map((sl) => <div key={sl} className="flex flex-wrap items-center gap-2">
-                            <span className="w-20 text-xs uppercase text-muted-foreground">{SLOT_LABEL[sl]}</span>
-                            <button type="button" aria-pressed={!att[sl]} onClick={() => void setAttachment(row.weapon!, sl, null)} className={`border px-2 py-1 text-xs ${!att[sl] ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
-                            {ATTACHMENTS.filter((a) => a.slot === sl && attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const locked = a.level > level; return <button key={a.id} type="button" disabled={locked} aria-pressed={att[sl] === a.id} title={attachmentDesc(WEAPONS[row.weapon!], a)}
-                              onClick={() => void setAttachment(row.weapon!, sl, a.id)}
-                              className={`border px-2 py-1 text-left text-xs ${att[sl] === a.id ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"} disabled:opacity-40`}>
-                              {a.name} <span className="opacity-75">· {locked ? `Lv ${a.level}` : attachmentDesc(WEAPONS[row.weapon!], a)}</span></button>; })}
-                          </div>)}
+                          <p className="text-[11px] text-muted-foreground">One attachment per weapon.</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button type="button" aria-pressed={!Object.keys(att).length} onClick={() => void setAttachment(row.weapon!, "muzzle", null)} className={`border px-2 py-1 text-xs ${!Object.keys(att).length ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
+                            {ATTACHMENTS.filter((a) => attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const on = att[a.slot] === a.id; return <button key={a.id} type="button" aria-pressed={on} title={attachmentDesc(WEAPONS[row.weapon!], a)}
+                              onClick={() => void setAttachment(row.weapon!, a.slot, a.id)}
+                              className={`border px-2 py-1 text-left text-xs ${on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
+                              {a.name} <span className="opacity-75">· {attachmentDesc(WEAPONS[row.weapon!], a)}</span></button>; })}
+                          </div>
                         </div>}
                       </div>}
                     </section>;
@@ -702,37 +701,31 @@ export default function GameView() {
               </div>;
             })()}
             {tab === "skins" && (
-              <div className="max-w-2xl space-y-3">
+              <div className="space-y-3">
                 <h2 className="font-display text-3xl uppercase">Skins</h2>
-                <p className="text-xs text-muted-foreground">Skins are level rewards. Earn {XP_PER_KILL} XP per online kill.</p>
-                {!profile && <p className="border border-primary/50 bg-primary/10 px-3 py-2 text-sm">Guests don't level up or unlock skins. <button className="underline" onClick={() => setTab("account")}>Create an account</button> to start leveling.</p>}
+                <p className="text-xs text-muted-foreground">Every skin is unlocked for everyone.</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SKINS.map((sk) => {
                     const owned = wallet.owned.includes(sk.id), equipped = wallet.equipped === sk.id;
-                    return <Button key={sk.id} variant="ghost" disabled={!profile || !owned} aria-label={`${owned ? "Equip" : "Locked"} ${sk.name}`}
+                    return <Button key={sk.id} variant="ghost" disabled={!owned} aria-label={`${owned ? "Equip" : "Locked"} ${sk.name}`}
                       onClick={async () => {
-                        if (owned) { setWallet(equipSkin(wallet, sk.id)); void savePlayer({ equipped: sk.id }); }
+                        if (owned) { setWallet(equipSkin(wallet, sk.id)); if (profile) void savePlayer({ equipped: sk.id }); }
                       }}
                       className={`h-auto min-h-20 justify-start gap-3 rounded-none border px-4 py-3 text-left whitespace-normal ${equipped ? "border-primary bg-primary/10" : "border-border"}`}>
                       <span className="h-12 w-8 shrink-0 rounded-full border border-border" style={{ background: sk.body, boxShadow: `inset 0 -6px 0 ${sk.visor}` }} />
                       <span className="flex flex-col"><span className="font-display text-lg uppercase">{sk.name}</span>
-                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : owned ? "Owned · click to equip" : `Unlocks at level ${sk.level}`}</span></span>
+                        <span className="text-xs text-muted-foreground">{equipped ? "Equipped" : "Click to equip"}</span></span>
                     </Button>;
                   })}
                 </div>
               </div>
             )}
             {tab === "account" && (
-              <div className="max-w-md space-y-4">
+              <div className="space-y-4">
                 <h2 className="font-display text-3xl uppercase">Account</h2>
                 {profile ? (
                   <div className="space-y-3 border border-border p-4">
                     <p>Signed in as <b className="text-primary">{profile.username}</b></p>
-                    <p className="text-sm text-muted-foreground">{wallet.coins} GC · {wallet.owned.length} skins unlocked</p>
-                    {(() => { const lp = levelProgress(profile.xp); return <div aria-label="Account level" className="space-y-1">
-                      <div className="flex justify-between font-display uppercase"><span className="text-2xl">Level {lp.level}</span><span className="text-sm text-muted-foreground">{lp.need ? `${lp.into} / ${lp.need} XP` : "Max level"}</span></div>
-                      <div className="h-2 bg-card"><div className="h-full bg-primary" style={{ width: `${lp.need ? (lp.into / lp.need) * 100 : 100}%` }} /></div>
-                    </div>; })()}
                     <dl aria-label="Career stats" className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
                       {[["Kills", profile.stats.kills], ["Deaths", profile.stats.deaths], ["K/D", kdRatio(profile.stats)], ["Assists", profile.stats.assists], ["Damage", profile.stats.damage]].map(([k, v]) => (
                         <div key={k} className="bg-card/60 px-2 py-2"><dt className="text-xs uppercase text-muted-foreground">{k}</dt><dd className="font-display text-2xl">{v}</dd></div>))}
@@ -742,7 +735,7 @@ export default function GameView() {
                   </div>
                 ) : (
                   <form className="space-y-3 border border-border p-4" onSubmit={(e) => { e.preventDefault(); void submitAuth(); }}>
-                    <p className="text-sm text-muted-foreground">No email needed. Accounts earn GammaCoins, level up to unlock skins, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
+                    <p className="text-sm text-muted-foreground">No email needed. Accounts track career stats, pick a callsign and customise loadouts. Guests play as {guestCallsign.current} with the default kit.</p>
                     <div className="flex gap-2">{(["signin", "signup"] as const).map((m) => <button type="button" key={m} onClick={() => { setAuthMode(m); setAuthMsg(""); }}
                       className={`px-3 py-1 font-display uppercase ${authMode === m ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{m === "signin" ? "Sign in" : "Create account"}</button>)}</div>
                     <label className="block text-sm">Name<input className="mt-1 block w-full border border-input bg-card px-3 py-2" maxLength={16} autoComplete="username" value={authUser} onChange={(e) => setAuthUser(e.target.value)} /></label>
@@ -755,7 +748,7 @@ export default function GameView() {
             )}
             {tab === "admin" && isAdmin && <AdminPanel />}
             {tab === "settings" && (
-              <div className="max-w-lg space-y-6">
+              <div className="space-y-6">
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
