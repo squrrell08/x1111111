@@ -435,11 +435,11 @@ describe("map rotation", () => {
       expect(p.kills).toBe(0); expect(p.hp).toBe(100); expect(p.stimReadyAt).toBe(0);
       expect(p.loadout).toEqual({ primary: 5, secondary: 9, melee: 3 }); expect(p.gadget).toBe("stim");
       resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("foundry"); expect(g.boxes).not.toEqual(gallery);
-      resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
+      resetRound(g, nextMap(g.mapId)); expect(g.mapId).toBe("exoplanet"); resetRound(g, nextMap(g.mapId)); expect(g.boxes).toEqual(gallery);
     }
   });
   it("has unobstructed supported spawn points on all three maps", () => {
-    for (const map of ["classic", "gallery", "foundry"] as const) {
+    for (const map of ["classic", "gallery", "foundry", "exoplanet"] as const) {
       const g = createGame("online", "Pilot", undefined, undefined, map);
       for (const p of g.spawns) {
         expect(g.boxes.some((bx) => bx.max.y === p.y && p.x > bx.min.x && p.x < bx.max.x && p.z > bx.min.z && p.z < bx.max.z)).toBe(true);
