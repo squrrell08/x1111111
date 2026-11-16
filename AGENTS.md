@@ -48,4 +48,5 @@ use the editor.
 - Titan rules (meter, call-in, embark, hull damage, ejection) live in the pure simulation; titan state rides player snapshots and hull damage reuses shooter-owned hit events. Chosen chassis is saved with local settings, not the backend.
 - HUDs live in `src/game/Hud.tsx` (pilot + titan, presentation only) with icons in `HudIcons.tsx`; titan/pilot models shared via `Models.tsx` so the lobby backdrop and in-game titans stay identical.
 - Progression is switched off by treating every account as max level (client `profileFromRow` and backend `player_level()`); XP code is kept so leveling can return later.
+- Account weapon eligibility uses verified `is_admin` results for presentation; a profile-write trigger checks protected roles for every saved loadout and attachment update so RPC callers cannot bypass restricted weapons.
 - Sound is synthesized in `src/game/sound.ts` (Web Audio, no files); `gameAudio.ts` derives sounds from simulation state changes so the sim stays audio-free. Titan abilities live in the sim and ride snapshots as remaining active time.
