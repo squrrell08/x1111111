@@ -544,16 +544,16 @@ export default function GameView() {
       )}
 
       {screen === "menu" && (
-        <div className="absolute inset-0 flex bg-background/85 backdrop-blur-sm">
-          <div className="flex w-80 flex-col gap-1 border-r border-border bg-card/60 p-8">
-            <h1 className="font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
-            <p className="mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
+        <div className="absolute inset-0 flex flex-col md:flex-row bg-background/85 backdrop-blur-sm">
+          <div className="flex shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border bg-card/60 p-4 md:w-80 md:flex-col md:items-stretch md:border-b-0 md:border-r md:p-8">
+            <h1 className="hidden md:block font-display text-5xl uppercase leading-none tracking-tight">Project<br /><span className="text-primary">Gamma</span></h1>
+            <p className="hidden md:block mb-8 mt-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Alpha 0.4 · online FFA</p>
             {(["play", "loadout", "skins", "settings", "account", ...(isAdmin ? ["admin" as const] : [])] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
-                className={`px-3 py-2 text-left font-display text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
+                className={`px-3 py-2 text-left font-display text-base md:text-xl uppercase tracking-wide transition-colors ${tab === t ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>{t}</button>
             ))}
           </div>
-          <div className="flex-1 overflow-auto p-10">
+          <div className="flex-1 overflow-auto p-4 md:p-10">
             {tab === "play" && (
               <div className="max-w-xl space-y-5">
                 <h2 className="font-display text-3xl uppercase">Free-for-all · Stackyard</h2>
@@ -615,7 +615,7 @@ export default function GameView() {
                       <button type="button" aria-expanded={expanded} disabled={!profile} onClick={() => setOpen(expanded ? null : row.key)}
                         className={`flex w-full items-center gap-4 px-4 py-3 text-left ${expanded ? "bg-primary/10" : "hover:bg-secondary"} disabled:cursor-default disabled:hover:bg-transparent`}>
                         <span className="w-6 font-display text-sm text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
-                        <span className="w-24 shrink-0 font-display text-xs uppercase tracking-widest text-muted-foreground">{row.label}</span>
+                        <span className="hidden w-24 shrink-0 font-display text-xs uppercase tracking-widest text-muted-foreground sm:block">{row.label}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block font-display text-xl uppercase leading-tight">{row.title}</span>
                           <span className="block truncate text-xs text-muted-foreground">{row.sub}</span>
