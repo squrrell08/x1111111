@@ -1,4 +1,5 @@
 // Pure game rules: no React, no three.js.
+import { applyAttachments, type Attachments } from "./attachments";
 import { freshRecoil, kickRecoil, recoverRecoil, type RecoilState } from "./recoil";
 export type Vec3 = { x: number; y: number; z: number };
 export type Box = { min: Vec3; max: Vec3; kind: "floor" | "container" | "wall" | "bridge" | "booth" };
@@ -223,7 +224,7 @@ export type Fighter = {
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
-  loadout: Loadout; gadget: Gadget; skin?: string;
+  loadout: Loadout; gadget: Gadget; skin?: string; attachments?: Attachments;
   // bot brain
   goal?: Vec3; thinkAt?: number;
   // online: remote players are drawn from network state, never simulated
@@ -283,6 +284,14 @@ function newFighter(id: number, name: string): Fighter {
   };
 }
 
+/** Effective weapon stats for this fighter (attachments applied). */
+export function weaponStats(f: Fighter, id: number) {
+  const w = WEAPONS[id];
+  return w ? applyAttachments(w, f.attachments?.[id]) : undefined;
+}
+export function equipAttachments(f: Fighter, att: Attachments) {
+  f.attachments = att; f.ammo = WEAPONS.map((_, i) => weaponStats(f, i)!.mag);
+}
 export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "gallery"): Game {
   const g: Game = {
     time: 0, boxes: mapBoxes(mapId), fighters: [], tracers: [], rockets: [], explosions: [], feed: [], over: null,
@@ -364,7 +373,7 @@ export function spawn(g: Game, f: Fighter) {
     if (d > bestD) { bestD = d; best = s; }
   }
   f.pos = { ...best }; f.vel = { x: 0, y: 0, z: 0 }; f.hp = 100; f.alive = true;
-  f.ammo = WEAPONS.map((w) => w.mag); f.reloadUntil = 0; f.wallNormal = null;
+  f.ammo = WEAPONS.map((_, i) => weaponStats(f, i)!.mag); f.reloadUntil = 0; f.wallNormal = null;
   f.recoil = freshRecoil();
   f.sliding = false; f.slideHeld = false; f.slideUntil = 0;
   f.sprinting = false;
@@ -522,7 +531,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.pos.y < -20) killFighter(g, f, null);
 
   // weapons
-  const w = WEAPONS[f.weapon];
+  const w = weaponStats(f, f.weapon);
   if (!w) return;
   recoverRecoil(f.recoil, g.time, dt, w.rpm);
   if (w.melee) {
@@ -537,7 +546,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   f.triggerHeld = inp.fire;
   if (canFire && !f.reloadUntil && g.time >= f.nextShot) {
     if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload;
-    else { f.ammo[f.weapon] = (f.ammo[f.weapon] ?? 0) - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); kickRecoil(f.recoil, f.weapon, g.time); }
+    else { f.ammo[f.weapon] = (f.ammo[f.weapon] ?? 0) - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); kickRecoil(f.recoil, f.weapon, g.time, w.recoilMul); }
   }
 }
 
