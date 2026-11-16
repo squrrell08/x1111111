@@ -2,7 +2,7 @@
 import { Canvas, useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
-import { TitanMesh, PilotFigure, TITAN_COLORS, titanScale, animateTitan } from "./Models";
+import { TitanMesh, PilotFigure, titanScale, animateTitan } from "./Models";
 import { skinById } from "./economy";
 import type { TitanId } from "./sim";
 
@@ -17,7 +17,7 @@ function Rig({ titan, skin }: { titan: TitanId; skin: string }) {
   const sk = skinById(skin), sc = titanScale(titan);
   return (
     <>
-      <group position={[-2.2, 0, -2.5]} scale={[sc, 1, sc]}><TitanMesh ref={(el) => { t.current = el; }} shadows color={TITAN_COLORS[titan]} key={titan} /></group>
+      <group position={[-2.2, 0, -2.5]} scale={[sc, 1, sc]}><TitanMesh ref={(el) => { t.current = el; }} shadows variant={titan} key={titan} /></group>
       <group ref={pilot} position={[0.6, 0, 0.6]} rotation={[0, Math.PI + 0.4, 0]}><PilotFigure body={sk.body} visor={sk.visor} /></group>
     </>
   );
