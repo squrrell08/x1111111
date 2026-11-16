@@ -130,7 +130,7 @@ function Glove() {
 }
 /** Sleeve running from the hand back toward the camera edge. */
 const Forearm = ({ pos, rot }: { pos: [number, number, number]; rot: [number, number, number] }) => (
-  <mesh position={pos} rotation={rot}><boxGeometry args={[0.085, 0.085, 0.45]} /><Metal c={SLEEVE} r={0.7} m={0.2} /></mesh>
+  <mesh position={pos} rotation={rot}><boxGeometry args={[0.075, 0.075, 0.3]} /><Metal c={SLEEVE} r={0.7} m={0.2} /></mesh>
 );
 
 /** First-person pilot hands, positioned around the held weapon (same local space as WeaponModel). */
@@ -140,17 +140,17 @@ export function PilotHands({ weapon }: { weapon: number }) {
   const pistol = w.cls === "Pistol" || w.cls === "Revolver";
   if (w.melee) return <group>
     <group position={[0, 0, 0.08]}><Glove /></group>
-    <Forearm pos={[0.02, -0.06, 0.32]} rot={[0.3, 0, 0]} />
+    <Forearm pos={[0.02, -0.1, 0.18]} rot={[1.0, 0, 0]} />
   </group>;
   const gripY = w.rocket ? -0.18 : -0.12, gripZ = w.rocket ? -0.05 : -0.06;
   const frontZ = w.rocket ? -0.45 : pistol ? -0.02 : -Math.min(length * 0.6, 0.55);
   return <group>
     <group position={[0.005, gripY, gripZ]}><Glove /></group>
-    <Forearm pos={[0.05, gripY - 0.08, gripZ + 0.24]} rot={[0.45, 0.1, 0]} />
+    <Forearm pos={[0.03, gripY - 0.1, gripZ + 0.12]} rot={[1.1, 0.15, 0]} />
     {pistol
       ? <group position={[-0.05, gripY - 0.01, gripZ + 0.01]} rotation={[0, 0, 0.3]}><Glove /></group>
       : <group position={[-0.01, w.rocket ? -0.16 : -0.08, frontZ]}><Glove /></group>}
-    <Forearm pos={pistol ? [-0.12, gripY - 0.08, gripZ + 0.24] : [-0.14, -0.15, frontZ + 0.24]} rot={pistol ? [0.45, -0.3, 0] : [0.35, -0.55, 0]} />
+    <Forearm pos={pistol ? [-0.08, gripY - 0.1, gripZ + 0.12] : [-0.06, -0.18, frontZ + 0.1]} rot={pistol ? [1.1, -0.3, 0] : [1.0, -0.4, 0]} />
   </group>;
 }
 
