@@ -97,7 +97,7 @@ export function animateTitan(m: THREE.Group, phase: number, speed01: number) {
   if (armL) armL.rotation.x = -a * 0.4 - 0.5 * speed01 * 0.3;
   if (armR) armR.rotation.x = a * 0.15;
   if (hull) hull.position.y = 3.1 - bob;
-  if (visor) { visor.userData.baseY ??= visor.position.y; visor.position.y = visor.userData.baseY - bob; }
+  if (visor) { visor.userData['baseY'] ??= visor.position.y; visor.position.y = (visor.userData['baseY'] as number) - bob; }
 }
 
 /** First-person titan arms. children[0] is moved by the scene; its children are per-chassis variants named by TitanId. */
