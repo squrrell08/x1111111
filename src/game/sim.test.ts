@@ -517,7 +517,7 @@ describe("exoplanet map", () => {
     expect(floor.max.z - floor.min.z).toBeGreaterThanOrEqual(150);
     const g = cgx("bots", "You", undefined, "grapple", "exoplanet");
     for (const s of g.spawns) for (const bx of boxes.slice(1))
-      expect(s.x > bx.min.x - 0.5 && s.x < bx.max.x + 0.5 && s.z > bx.min.z - 0.5 && s.z < bx.max.z + 0.5 && bx.min.y < 1.8, JSON.stringify([s, bx])).toBe(false);
+      expect(s.x > bx.min.x - 0.5 && s.x < bx.max.x + 0.5 && s.z > bx.min.z - 0.5 && s.z < bx.max.z + 0.5 && bx.min.y < s.y + 1.8 && bx.max.y > s.y + 0.01, JSON.stringify([s, bx])).toBe(false);
   });
 });
 

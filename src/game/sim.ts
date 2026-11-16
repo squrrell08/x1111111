@@ -272,36 +272,83 @@ export function buildFoundry(): Box[] {
   return m;
 }
 
-// Exoplanet: large outdoor colony (~130 x 180 m) laid out after the Titanfall 2 minimap.
-// Hollow two-door buildings with walkable roofs, two silos, cliff-cut outline.
-function room(m: Box[], x1: number, z1: number, x2: number, z2: number, h = 7) {
-  const t = 0.5, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, d = 2;
-  m.push(b(x1, 0, z1, cx - d, h, z1 + t, "wall"), b(cx + d, 0, z1, x2, h, z1 + t, "wall"));
-  m.push(b(x1, 0, z2 - t, cx - d, h, z2, "wall"), b(cx + d, 0, z2 - t, x2, h, z2, "wall"));
-  m.push(b(x1, 0, z1, x1 + t, h, cz - d, "wall"), b(x1, 0, cz + d, x1 + t, h, z2, "wall"));
-  m.push(b(x2 - t, 0, z1, x2, h, cz - d, "wall"), b(x2 - t, 0, cz + d, x2, h, z2, "wall"));
-  m.push(b(x1, h, z1, x2, h + 0.4, z2, "bridge"));
+// Exoplanet: dusty frontier colony (~130 x 180 m) modelled on the Titanfall 2 map: rocky mesa on the
+// west flank with a comms tower, two-storey hab blocks in the north, central ops building, twin
+// silos with a rooftop catwalk in the east, a raised south-east terrace and the big U-shaped hangar.
+function room(m: Box[], x1: number, z1: number, x2: number, z2: number, h = 7, y0 = 0) {
+  const t = 0.5, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, d = 2, top = y0 + h;
+  m.push(b(x1, y0, z1, cx - d, top, z1 + t, "booth"), b(cx + d, y0, z1, x2, top, z1 + t, "booth"));
+  m.push(b(x1, y0, z2 - t, cx - d, top, z2, "booth"), b(cx + d, y0, z2 - t, x2, top, z2, "booth"));
+  m.push(b(x1, y0, z1, x1 + t, top, cz - d, "booth"), b(x1, y0, cz + d, x1 + t, top, z2, "booth"));
+  m.push(b(x2 - t, y0, z1, x2, top, cz - d, "booth"), b(x2 - t, y0, cz + d, x2, top, z2, "booth"));
+  m.push(b(x1 - 0.3, top, z1 - 0.3, x2 + 0.3, top + 0.4, z2 + 0.3, "bridge"));
+  // door lintels read as window/door frames from outside
+  m.push(b(cx - d, top - 1.6, z1, cx + d, top, z1 + t, "booth"), b(cx - d, top - 1.6, z2 - t, cx + d, top, z2, "booth"));
+}
+/** Walkable stair ramp; each rise stays inside the pilot step-up limit. dir: +x, -x, +z, -z. */
+function ramp(m: Box[], x: number, z: number, width: number, y0: number, y1: number, dir: "+x" | "-x" | "+z" | "-z", kind: Box["kind"] = "wall") {
+  const n = Math.ceil((y1 - y0) / 0.4), run = 0.9, hw = width / 2;
+  for (let i = 0; i < n; i++) {
+    const top = Math.min(y1, y0 + (i + 1) * 0.4), a = i * run, c = (i + 1) * run;
+    if (dir === "+x") m.push(b(x + a, y0, z - hw, x + c, top, z + hw, kind));
+    else if (dir === "-x") m.push(b(x - c, y0, z - hw, x - a, top, z + hw, kind));
+    else if (dir === "+z") m.push(b(x - hw, y0, z + a, x + hw, top, z + c, kind));
+    else m.push(b(x - hw, y0, z - c, x + hw, top, z - a, kind));
+  }
+}
+/** Two-storey hab block: hollow ground floor, mezzanine at y=4 reached by an inside stair. */
+function hab(m: Box[], x1: number, z1: number, x2: number, z2: number) {
+  room(m, x1, z1, x2, z2, 8);
+  m.push(b(x1 + 0.5, 3.6, z1 + 0.5, x2 - 0.5, 4, (z1 + z2) / 2 - 1, "bridge"));
+  ramp(m, x2 - 2, (z1 + z2) / 2 + 0.5, 2.5, 0, 4, "-x", "bridge");
+}
+function silo(m: Box[], x: number, z: number, h: number) {
+  m.push(b(x - 4, 0, z - 4, x + 4, h, z + 4, "booth"), b(x - 3, 0, z - 5, x + 3, h, z + 5, "booth"), b(x - 5, 0, z - 3, x + 5, h, z + 3, "booth"));
+  m.push(b(x - 5.2, h, z - 5.2, x + 5.2, h + 0.4, z + 5.2, "bridge"));
 }
 export function buildExoplanet(): Box[] {
   const m: Box[] = [b(-70, -1, -86, 62, 0, 94, "floor")];
-  const H = 16;
+  const H = 22;
   m.push(b(-71, 0, -87, 63, H, -86, "wall"), b(-71, 0, 94, 63, H, 95, "wall"), b(-71, 0, -86, -70, H, 94, "wall"), b(62, 0, -86, 63, H, 94, "wall"));
-  // Cliffs carving the outline.
-  m.push(b(-12, 0, -86, 62, H, -62, "wall"), b(48, 0, -62, 62, H, -46, "wall"), b(-70, 0, 64, -50, H, 94, "wall"),
-    b(-70, 0, -86, -58, H, -70, "wall"), b(-70, 0, -10, -62, H, 4, "wall"), b(52, 0, 74, 62, H, 94, "wall"), b(-12, 0, -62, -2, 6, -56, "wall"));
-  // Buildings.
-  room(m, -28, -50, -8, -36); room(m, -24, -36, -12, -20, 5);
-  m.push(b(0, 0, -48, 8, 6, -32, "booth"));
-  room(m, 32, -44, 48, -26);
-  room(m, -2, -10, 20, 10, 8);
-  room(m, -38, 2, -14, 36, 8); m.push(b(-46, 0, 12, -38, 5, 26, "booth"));
-  for (const [x, z] of [[44, 2], [36, 22]] as const) m.push(b(x - 4, 0, z - 4, x + 4, 11, z + 4, "booth"), b(x - 3, 0, z - 5, x + 3, 11, z + 5, "booth"), b(x - 5, 0, z - 3, x + 5, 11, z + 3, "booth"));
-  room(m, -6, 32, 28, 62, 9); m.push(b(4, 0, 40, 18, 4, 52, "booth"));
-  m.push(b(-26, 0, 46, -18, 5, 54, "booth"), b(4, 0, 70, 18, 6, 82, "booth"), b(36, 0, 56, 50, 5, 66, "booth"));
-  // Rock outcrops and scattered cover.
-  for (const [x, z, w, d, h] of [[-44, -40, 6, 8, 4], [-50, -60, 8, 6, 5], [24, -14, 5, 4, 3], [-4, -24, 6, 3, 2.5], [10, 22, 4, 4, 2], [-50, 44, 6, 6, 3], [48, 40, 5, 6, 3], [30, 84, 6, 4, 3], [-34, 76, 6, 4, 4], [24, -54, 6, 4, 3]] as const)
-    m.push(b(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, "container"));
-  for (const [x, z] of [[-6, 20], [26, 30], [-42, -14], [14, -26], [-20, 60], [42, -6]] as const) m.push(b(x - 2, 0, z - 1, x + 2, 1.4, z + 1, "container"));
+  // Cliffs carving the irregular outline, stepped so the rock faces look layered.
+  m.push(b(-12, 0, -86, 62, H, -66, "wall"), b(-6, 0, -66, 62, 9, -62, "wall"), b(48, 0, -62, 62, H, -46, "wall"), b(52, 0, -46, 62, 10, -38, "wall"),
+    b(-70, 0, 66, -50, H, 94, "wall"), b(-50, 0, 74, -40, 10, 94, "wall"), b(52, 0, 74, 62, H, 94, "wall"), b(44, 0, 84, 52, 9, 94, "wall"),
+    b(-70, 0, -86, -58, H, -72, "wall"), b(-58, 0, -86, -48, 9, -78, "wall"));
+  // West mesa (y=4) running most of the flank, with a higher rocky shelf and two ramps down to the colony.
+  m.push(b(-70, 0, -60, -48, 4, 58, "wall"), b(-70, 4, -20, -60, 9, 10, "wall"));
+  ramp(m, -48, -36, 6, 0, 4, "-x"); ramp(m, -48, 36, 6, 0, 4, "-x"); ramp(m, -60, -24, 4, 4, 9, "-z");
+  for (const z of [-36, 36]) for (let i = 0; i < 10; i++) m.push(b(-48 + i * 0.9 - 0.9, 0, z - 3, -48 + i * 0.9, 4 - i * 0.4, z + 3, "wall"));
+  // Comms tower on the shelf: tall mast, upper platform for snipers / grapple anchor.
+  m.push(b(-66, 9, -6, -64, 26, -4, "booth"), b(-68, 18, -8, -62, 18.4, -2, "bridge"), b(-68, 26, -8, -62, 26.4, -2, "bridge"));
+  // North hab complex: staggered two-storey blocks joined by a roof catwalk.
+  hab(m, -30, -54, -12, -40); hab(m, -20, -38, -4, -24);
+  m.push(b(-16, 8.4, -40.3, -14, 8.8, -37.7, "bridge"));
+  room(m, 2, -50, 12, -34, 6); ramp(m, 13, -48, 3, 0, 6.4, "+z", "bridge");
+  // North-east landing pad.
+  m.push(b(26, 0, -56, 42, 0.8, -46, "bridge")); ramp(m, 34, -46, 8, 0, 0.8, "+z", "bridge");
+  room(m, 32, -40, 48, -24, 7);
+  // Central ops building (two storeys) with catwalks out to the hab roofs and the silos.
+  hab(m, -2, -10, 20, 10);
+  m.push(b(-4, 8.4, -24.5, -2, 8.8, -10, "bridge"), b(20, 8.4, -1, 32, 8.8, 1, "bridge"));
+  // West cross-shaped barracks + annex.
+  room(m, -38, 4, -18, 34, 8); m.push(b(-46, 0, 12, -38, 5, 26, "booth")); ramp(m, -42, 26, 4, 0, 5, "+z", "booth");
+  // East twin silos joined by a high catwalk; maintenance stair on the north silo.
+  silo(m, 40, 2, 13); silo(m, 36, 24, 15);
+  m.push(b(37, 13.4, 6, 39, 13.8, 20, "bridge"), b(32, 8.4, -1, 35, 8.8, 1, "bridge"));
+  // South-east raised terrace (y=2.4) with retaining wall and ramps.
+  m.push(b(30, 0, 40, 52, 2.4, 74, "wall")); ramp(m, 30, 54, 6, 0, 2.4, "-x"); ramp(m, 44, 40, 6, 0, 2.4, "-z");
+  room(m, 36, 56, 50, 68, 6, 2.4);
+  // Big U-shaped hangar opening north, with a gantry across the mouth.
+  m.push(b(-6, 0, 32, -4, 11, 62, "booth"), b(26, 0, 32, 28, 11, 62, "booth"), b(-6, 0, 60, 28, 11, 62, "booth"));
+  m.push(b(-6, 11, 32, 28, 11.6, 62, "bridge"), b(-4, 0, 34, 0, 3, 40, "container"), b(4, 0, 42, 18, 4, 52, "booth"), b(-4, 7, 32, 26, 7.4, 34, "bridge"));
+  ramp(m, -3, 54, 2, 0, 7, "-z", "bridge"); m.push(b(-4, 7, 32, -2, 7.4, 46, "bridge"));
+  // Southern outbuildings.
+  room(m, -28, 44, -16, 56, 5); room(m, 4, 70, 18, 82, 6);
+  // Rock outcrops, crates, pipes.
+  for (const [x, z, w, d, h] of [[-40, -40, 6, 8, 4], [24, -14, 5, 4, 3], [-4, -18, 6, 3, 2.5], [10, 22, 4, 4, 2], [-44, 50, 6, 6, 3], [30, 84, 6, 4, 3], [-34, 78, 5, 4, 4], [24, -60, 6, 2, 3], [-42, -66, 6, 6, 5], [52, -20, 5, 6, 4]] as const)
+    m.push(b(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, "wall"));
+  for (const [x, z] of [[-6, 20], [24, 30], [-40, -10], [14, -26], [-20, 64], [44, -8], [-10, 74], [20, 16]] as const) m.push(b(x - 2, 0, z - 1, x + 2, 1.4, z + 1, "container"));
+  for (const [x, z] of [[-26, -14], [16, 60]] as const) m.push(b(x - 6, 0, z - 0.6, x + 6, 1.2, z + 0.6, "booth"));
   return m;
 }
 
@@ -378,9 +425,9 @@ const FOUNDRY_SPAWNS: Vec3[] = [
   { x: -16, y: 4, z: -22 }, { x: 16, y: 4, z: 22 }, { x: -16, y: 4, z: 22 }, { x: 16, y: 4, z: -22 },
 ];
 const EXO_SPAWNS: Vec3[] = [
-  { x: -40, y: 0, z: -56 }, { x: 20, y: 0, z: -40 }, { x: 54, y: 0, z: -30 }, { x: -52, y: 0, z: -24 },
-  { x: 30, y: 0, z: 0 }, { x: -52, y: 0, z: 30 }, { x: 54, y: 0, z: 22 }, { x: -30, y: 0, z: 56 },
-  { x: 40, y: 0, z: 76 }, { x: -6, y: 0, z: 86 }, { x: 9, y: 0, z: 0 }, { x: -26, y: 0, z: 20 },
+  { x: -36, y: 0, z: -60 }, { x: 20, y: 0, z: -40 }, { x: 54, y: 0, z: -30 }, { x: -58, y: 4, z: -40 },
+  { x: 28, y: 0, z: 8 }, { x: -58, y: 4, z: 30 }, { x: 54, y: 0, z: 14 }, { x: -32, y: 0, z: 62 },
+  { x: 40, y: 0, z: 80 }, { x: -6, y: 0, z: 86 }, { x: 4, y: 0, z: 4 }, { x: -28, y: 0, z: 20 },
 ];
 function mapSpawns(map: MapId) { return map === "exoplanet" ? EXO_SPAWNS : map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
 
