@@ -76,20 +76,28 @@ export const TUNING = {
   TITAN_EJECT_V: 18,
   /** titan dash: Space spends a charge */
   TITAN_DASH_SPEED: 24,
-  TITAN_DASH_CHARGES: 2,
+  TITAN_DASH_CHARGES: 3,
   TITAN_DASH_RECHARGE: 5,
   TITAN_DASH_TIME: 0.25,
 };
 
 export type TitanId = "ion" | "legion" | "ronin";
-export type TitanSpec = { id: TitanId; name: string; cls: string; desc: string; hp: number; speed: number; weapon: Weapon };
+export type TitanAbility = { name: string; desc: string; cooldown: number; duration: number };
+export type TitanSpec = { id: TitanId; name: string; cls: string; desc: string; hp: number; speed: number; weapon: Weapon; ability: TitanAbility };
+/** Arclight's charged beam, fired by its ability. */
+export const LASER_SHOT: Weapon = { name: "Laser Shot", cls: "Titan laser", damage: 700, rpm: 60, mag: 1, reload: 0, spread: 0, pellets: 1, auto: false, range: 220 };
+export const TITAN_SHIELD_SCALE = 0.25;
+export const PHASE_DASH_SPEED = 34;
 export const TITANS: TitanSpec[] = [
   { id: "ion", name: "Arclight", cls: "Balanced", desc: "Rapid energy bolts with a long reach.", hp: 2500, speed: 7,
-    weapon: { name: "Splitter Rifle", cls: "Titan rifle", damage: 45, rpm: 400, mag: 40, reload: 2.5, spread: 0.01, pellets: 1, auto: true, range: 160 } },
+    weapon: { name: "Splitter Rifle", cls: "Titan rifle", damage: 45, rpm: 400, mag: 40, reload: 2.5, spread: 0.01, pellets: 1, auto: true, range: 160 },
+    ability: { name: "Laser Shot", desc: "Instant 700-damage beam.", cooldown: 10, duration: 0.3 } },
   { id: "legion", name: "Bulwark", cls: "Heavy", desc: "Spinning cannon that shreds at mid range.", hp: 3500, speed: 5.5,
-    weapon: { name: "Predator Cannon", cls: "Titan minigun", damage: 30, rpm: 900, mag: 100, reload: 4, spread: 0.03, pellets: 1, auto: true, range: 140 } },
+    weapon: { name: "Predator Cannon", cls: "Titan minigun", damage: 30, rpm: 900, mag: 100, reload: 4, spread: 0.03, pellets: 1, auto: true, range: 140 },
+    ability: { name: "Gun Shield", desc: "Takes 75% less damage for 5 s.", cooldown: 14, duration: 5 } },
   { id: "ronin", name: "Wraith", cls: "Assault", desc: "Wide shotgun blasts for close brawls.", hp: 1800, speed: 9.5,
-    weapon: { name: "Leadwall", cls: "Titan shotgun", damage: 22, rpm: 110, mag: 6, reload: 2.2, spread: 0.06, pellets: 8, auto: false, range: 45 } },
+    weapon: { name: "Leadwall", cls: "Titan shotgun", damage: 22, rpm: 110, mag: 6, reload: 2.2, spread: 0.06, pellets: 8, auto: false, range: 45 },
+    ability: { name: "Phase Dash", desc: "Blink forward, untouchable for 0.8 s.", cooldown: 10, duration: 0.8 } },
 ];
 export const titanById = (id: unknown) => TITANS.find((t) => t.id === id) ?? TITANS[0]!;
 export function normalizeTitan(value: unknown): TitanId { return titanById(value).id; }
@@ -314,6 +322,8 @@ export type Fighter = {
   titanAmmo: number; titanNextShot: number; titanReloadUntil: number;
   /** dash charges (fractional while recharging) and the active dash end time */
   titanDash: number; titanDashUntil: number; titanJumpHeld: boolean;
+  /** chassis ability: cooldown end, active effect end, edge detection */
+  titanAbilityReadyAt: number; titanAbilityUntil: number; titanAbilityHeld: boolean;
   wallNormal: Vec3 | null; wallTime: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
@@ -381,7 +391,7 @@ function newFighter(id: number, name: string): Fighter {
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
     wallNormal: null, wallTime: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
-    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 2, titanDashUntil: 0, titanJumpHeld: false,
+    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 3, titanDashUntil: 0, titanJumpHeld: false, titanAbilityReadyAt: 0, titanAbilityUntil: 0, titanAbilityHeld: false,
   };
 }
 
@@ -428,7 +438,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -441,6 +451,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.cloaked = s.ck === true;
   f.titanId = normalizeTitan(s.tt);
   f.inTitan = s.it === true;
+  f.titanAbilityUntil = g.time + Math.max(0, Math.min(5, Number(s.ta) || 0));
   if (typeof s.tx === "number" && typeof s.ty === "number" && typeof s.tz === "number") {
     const landAt = g.time + Math.max(0, Math.min(TUNING.TITAN_DROP_TIME, Number(s.td) || 0));
     f.titan = { pos: { x: s.tx, y: s.ty, z: s.tz }, yaw: Number(s.tyaw) || 0, hp: Number(s.th) || 0, landAt: f.titan && f.titan.landAt <= landAt ? f.titan.landAt : landAt };
@@ -500,7 +511,7 @@ export function embark(g: Game, f: Fighter) {
   if (!canEmbark(g, f) || !f.titan) return false;
   f.inTitan = true; f.pos = { ...f.titan.pos }; f.yaw = f.titan.yaw; f.vel = { x: 0, y: 0, z: 0 };
   f.grapple = null; f.sliding = false; f.wallNormal = null; f.sprinting = false; f.cloakUntil = 0;
-  const w = titanById(f.titanId).weapon; f.titanDash = TUNING.TITAN_DASH_CHARGES; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5;
+  const w = titanById(f.titanId).weapon; f.titanDash = TUNING.TITAN_DASH_CHARGES; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5; f.titanAbilityUntil = 0;
   return true;
 }
 export function disembark(f: Fighter) {
@@ -517,6 +528,12 @@ function destroyTitan(g: Game, f: Fighter, by: Fighter | null) {
   g.feed.push({ t: g.time, text: by && by !== f ? `${by.name} destroyed ${f.name}'s ${name}` : `${f.name}'s ${name} was destroyed` });
 }
 export const titanWeapon = (f: Fighter) => titanById(f.titanId).weapon;
+export const titanAbilityActive = (g: Game, f: Fighter) => f.inTitan && g.time < f.titanAbilityUntil;
+/** Damage multiplier on a piloted titan: Gun Shield cuts it, Phase Dash ignores it. */
+export function titanDamageScale(g: Game, f: Fighter) {
+  if (!titanAbilityActive(g, f)) return 1;
+  return f.titanId === "legion" ? TITAN_SHIELD_SCALE : f.titanId === "ronin" ? 0 : 1;
+}
 
 /** A remote player announced their death. */
 export function applyRemoteDeath(g: Game, victimNetId: string, killerNetId: string | null, weapon: string, myNetId: string) {
@@ -747,6 +764,15 @@ function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
     f.titanDash -= 1; f.titanDashUntil = g.time + T.TITAN_DASH_TIME;
     f.vel.x = dx / dl * T.TITAN_DASH_SPEED; f.vel.z = dz / dl * T.TITAN_DASH_SPEED;
   }
+  const abilityPressed = !!inp.gadget && !f.titanAbilityHeld; f.titanAbilityHeld = !!inp.gadget;
+  if (abilityPressed && g.time >= f.titanAbilityReadyAt) {
+    f.titanAbilityReadyAt = g.time + spec.ability.cooldown; f.titanAbilityUntil = g.time + spec.ability.duration;
+    if (spec.id === "ion") fire(g, f, LASER_SHOT, -3);
+    if (spec.id === "ronin") {
+      const dx = wl > 0.01 ? wx : -sy, dz = wl > 0.01 ? wz : -cy, dl = Math.hypot(dx, dz) || 1;
+      f.titanDashUntil = g.time + 0.3; f.vel.x = dx / dl * PHASE_DASH_SPEED; f.vel.z = dz / dl * PHASE_DASH_SPEED;
+    }
+  }
   const k = g.time < f.titanDashUntil ? 0 : 1 - Math.exp(-6 * dt);
   f.vel.x += (wx * speed - f.vel.x) * k; f.vel.z += (wz * speed - f.vel.z) * k;
   f.vel.y -= TUNING.GRAVITY * dt;
@@ -823,6 +849,7 @@ function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
 
 function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.weapon) {
   if (!target.alive) return;
+  if (target.inTitan) { amt *= titanDamageScale(g, target); if (amt <= 0) return; }
   if (target.remote) {
     if (by.id === 0 && target.netId) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId, dmg: Math.round(amt) }); }
     return;
@@ -845,7 +872,7 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
 }
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapon ?? 0) {
-  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : WEAPONS[weapon]?.name ?? "";
+  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : weapon === -3 ? "Laser Shot" : WEAPONS[weapon]?.name ?? "";
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this
