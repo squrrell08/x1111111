@@ -155,7 +155,7 @@ export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }:
       {showIntro && <div className="pointer-events-none absolute left-[22%] top-[66%] font-sans text-hud">
         <div className="text-xl">{tw.name}</div>
         <div className="my-1 h-px w-[30vw] bg-hud/60" />
-        <div className="text-base">{spec.desc}</div>
+        <div className="text-base">{p.titanMode && p.titanId === "ronin" ? spec.ability2.desc : spec.desc}</div>
       </div>}
       {/* bottom: dash ring + ability row + weapon */}
       <div className="pointer-events-none absolute bottom-5 left-5 flex items-end gap-5 font-display text-hud">

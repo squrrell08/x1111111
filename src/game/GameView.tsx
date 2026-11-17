@@ -277,10 +277,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
           fps.visible = sword;
           const sw = Math.max(0, Math.min(1, (p.titanNextShot - g.time) / 0.8)); // 1 at swing start → 0
           const arc = Math.sin(sw * Math.PI);
-          const tx = p.titanBlocking ? 0.2 : 0.35 - arc * 1.2, ty = p.titanBlocking ? 1.2 : 0.55 + arc * 0.2;
-          fps.rotation.x += (tx - fps.rotation.x) * (1 - Math.exp(-18 * dt));
-          fps.rotation.z += ((p.titanBlocking ? 1.35 : -0.3 + arc * 1.1) - fps.rotation.z) * (1 - Math.exp(-18 * dt));
-          fps.rotation.y += ((p.titanBlocking ? 0 : ty - 0.55) - fps.rotation.y) * (1 - Math.exp(-18 * dt));
+          // idle: blade raised up and forward; swing: wind up high then chop down across; block: blade held flat across the view
+          const wind = sw > 0.75 ? (sw - 0.75) * 4 : 0, chop = sw <= 0.75 ? Math.sin((sw / 0.75) * Math.PI) : 0;
+          const tx = p.titanBlocking ? 1.3 : 1.0 + wind * 0.5 - chop * 1.1;
+          fps.rotation.x += (tx - fps.rotation.x) * (1 - Math.exp(-22 * dt));
+          fps.rotation.z += ((p.titanBlocking ? 1.4 : 0.15 + chop * 0.5) - fps.rotation.z) * (1 - Math.exp(-22 * dt));
+          fps.rotation.y += ((p.titanBlocking ? 0 : -0.15 + chop * 0.35 + arc * 0) - fps.rotation.y) * (1 - Math.exp(-22 * dt));
           fps.position.x += ((p.titanBlocking ? -0.9 : 0) - fps.position.x) * (1 - Math.exp(-14 * dt));
         }
       }

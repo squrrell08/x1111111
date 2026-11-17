@@ -61,7 +61,7 @@ export function TitanSword({ length = 4.6 }: { length?: number }) {
   return <group>
     <mesh position={[0, 0, 0.35]}><boxGeometry args={[0.16, 0.16, 0.7]} /><Metal c="#1b1d20" /></mesh>
     <mesh position={[0, 0, -0.05]}><boxGeometry args={[0.9, 0.22, 0.18]} /><Metal c="#3a3f45" m={0.8} /></mesh>
-    <mesh position={[0, 0, -0.15 - length / 2]}><boxGeometry args={[0.07, 0.55, length]} /><Metal c="#c4ccd4" m={0.95} r={0.15} /></mesh>
+    <mesh position={[0, 0, -0.15 - length / 2]}><boxGeometry args={[0.32, 0.55, length]} /><Metal c="#c4ccd4" m={0.95} r={0.15} /></mesh>
     <mesh position={[0, 0.29, -0.15 - length / 2]}><boxGeometry args={[0.03, 0.04, length]} /><Glow c="#ff4d4d" i={1.4} /></mesh>
   </group>;
 }
@@ -144,8 +144,8 @@ export const TitanArms = ({ ref }: { ref?: React.Ref<THREE.Group> }) => (
       {(["ion", "legion", "ronin"] as const).map((v) => (
         <group key={v} name={v} visible={v === "ion"}>
           <group name="fpgun"><TitanGrip variant={v} shadows={false} /></group>
-          {v === "ronin" && <group name="fpsword" visible={false} position={[0, -0.4, 0.2]}><TitanSword length={4.2} /></group>}
-          {v === "ion" && <group name="fpvortex" visible={false} position={[-0.6, 0.2, -2.2]}><VortexDisc r={1.6} /></group>}
+          {v === "ronin" && <group name="fpsword" visible={false} position={[0, -0.4, 0.2]}><TitanSword length={5} /></group>}
+          {v === "ion" && <group name="fpvortex" visible={false} position={[-0.4, 0.6, -2.4]}><VortexDisc r={2.6} /></group>}
           {/* right forearm into a gripping hand under the gun */}
           <TitanForearm start={[0.2, -0.4, 0.22]} end={[0.55, -0.8, 1.05]} color={TITAN_COLORS[v]} />
           <group position={[0, -0.4, 0.2]}><TitanHand c={TITAN_COLORS[v]} /></group>
