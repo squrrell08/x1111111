@@ -197,8 +197,8 @@ const b = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numbe
   min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 }, kind,
 });
 
-export type MapId = "classic" | "gallery" | "foundry" | "exoplanet";
-export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks", exoplanet: "Exoplanet · Large" };
+export type MapId = "classic" | "gallery" | "foundry" | "exoplanet" | "shipment";
+export const MAP_NAMES: Record<MapId, string> = { classic: "Stackyard · Classic", gallery: "Stackyard · Two-level", foundry: "Foundry · Split decks", exoplanet: "Exoplanet · Large", shipment: "Shipment · Joke" };
 /** Other arenas stay buildable but are out of rotation for now. */
 export const MAP_ROTATION: readonly MapId[] = ["exoplanet"];
 /** Next map from post-game votes (netId/voter -> map). Most votes wins; ties and no votes fall back to rotation order. */
@@ -322,6 +322,42 @@ function silo(m: Box[], x: number, z: number, h: number) {
   m.push(b(x - 4, 0, z - 4, x + 4, h, z + 4, "booth"), b(x - 3, 0, z - 5, x + 3, h, z + 5, "booth"), b(x - 5, 0, z - 3, x + 5, h, z + 3, "booth"));
   m.push(b(x - 5.2, h, z - 5.2, x + 5.2, h + 0.4, z + 5.2, "bridge"));
 }
+/** Playable half-extents of Shipment; players can never leave this rectangle. */
+export const SHIPMENT_BOUNDS = { x: 19.4, z: 18.0 };
+/** 1:1 layout of Shipment (MW 2019) from the overhead map: 4 centre container pairs, 4 edge pairs, vehicles and crates. */
+export function buildShipment(): Box[] {
+  const m: Box[] = [b(-22, -1, -21, 22, 0, 21, "floor")];
+  const H = 2.6, c = (x0: number, z0: number, x1: number, z1: number, y0 = 0) => m.push(b(x0, y0, z0, x1, y0 + H, z1, "container"));
+  // perimeter: stacked container walls (tall enough nothing gets over; movement is also clamped)
+  const W = 40;
+  m.push(b(-21, 0, -20.6, 21, W, -19.6, "container"), b(-21, 0, 19.6, 21, W, 20.6, "container"), b(-21, 0, -20.6, -20, W, 20.6, "container"), b(20, 0, -20.6, 21, W, 20.6, "container"));
+  // north pair (E-W), south pair
+  c(-3.6, -18.6, 3.6, -16); c(-3.6, -16, 3.6, -13.4);
+  c(-3.6, 11.7, 3.6, 14.5); c(-3.6, 14.5, 3.6, 17.3);
+  // centre four
+  c(-9, -7.8, -1.6, -4.9); c(-9, -4.9, -1.6, -2);
+  c(1.7, -8, 9.1, -5.2); c(1.7, -5.2, 9.1, -2.3);
+  c(-9.5, 0.9, -2, 3.8); c(-9.5, 3.8, -2, 6.8);
+  c(1.7, 1.3, 9.1, 4.1); c(1.7, 4.1, 9.1, 7);
+  // west and east pairs (N-S)
+  c(-19.6, -4.3, -16.9, 3.9); c(-16.9, -4.3, -14.2, 3.9);
+  c(14.2, -4.3, 16.9, 2.9); c(16.9, -4.3, 19.6, 2.9);
+  // vehicles and crates
+  const v = (x: number, z: number, sx: number, sz: number, h = 1.5) => m.push(b(x - sx / 2, 0, z - sz / 2, x + sx / 2, h, z + sz / 2, "booth"));
+  v(-8.8, -12.6, 1.8, 4.2); v(11.2, -13.8, 4.2, 1.8); v(14.8, 8, 1.8, 4.2); v(-13.8, 12.6, 1.8, 4.5);
+  v(-13, -12.6, 1.2, 1.2, 1.2); v(-8.6, 17.4, 1.2, 1.2, 1.2); v(-7.2, 17.4, 1.2, 1.2, 1.2); v(5.9, 17.4, 1.2, 1.2, 1.2);
+  return m;
+}
+const SHIPMENT_SPAWNS: Vec3[] = [
+  { x: -16, y: 0, z: -15 }, { x: 16, y: 0, z: -16 }, { x: -16, y: 0, z: 16 }, { x: 16, y: 0, z: 15 },
+  { x: 0, y: 0, z: -10 }, { x: 0, y: 0, z: 9 }, { x: -12, y: 0, z: -1 }, { x: 12, y: 0, z: -1 },
+];
+/** Keep players inside the Shipment play area. */
+export function clampToShipment(f: { pos: Vec3; vel: Vec3 }) {
+  const { x, z } = SHIPMENT_BOUNDS;
+  if (f.pos.x < -x || f.pos.x > x) { f.pos.x = Math.max(-x, Math.min(x, f.pos.x)); f.vel.x = 0; }
+  if (f.pos.z < -z || f.pos.z > z) { f.pos.z = Math.max(-z, Math.min(z, f.pos.z)); f.vel.z = 0; }
+}
 export function buildExoplanet(): Box[] {
   const m: Box[] = [b(-70, -1, -86, 62, 0, 94, "floor")];
   const H = 22;
@@ -368,7 +404,7 @@ export function buildExoplanet(): Box[] {
   return m;
 }
 
-function mapBoxes(map: MapId) { return map === "exoplanet" ? buildExoplanet() : map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
+function mapBoxes(map: MapId) { return map === "shipment" ? buildShipment() : map === "exoplanet" ? buildExoplanet() : map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
 
 export type Input = { titan?: boolean; ability2?: boolean; aim?: boolean; fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
@@ -447,7 +483,7 @@ const EXO_SPAWNS: Vec3[] = [
   { x: 28, y: 0, z: 8 }, { x: -58, y: 4, z: 30 }, { x: 54, y: 0, z: 14 }, { x: -32, y: 0, z: 62 },
   { x: 40, y: 0, z: 80 }, { x: -6, y: 0, z: 86 }, { x: 4, y: 0, z: 4 }, { x: -28, y: 0, z: 20 },
 ];
-function mapSpawns(map: MapId) { return map === "exoplanet" ? EXO_SPAWNS : map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
+function mapSpawns(map: MapId) { return map === "shipment" ? SHIPMENT_SPAWNS : map === "exoplanet" ? EXO_SPAWNS : map === "classic" ? CLASSIC_SPAWNS : map === "foundry" ? FOUNDRY_SPAWNS : SPAWNS; }
 
 function newFighter(id: number, name: string): Fighter {
   return {
@@ -806,6 +842,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
     } else if (!n) { f.wallNormal = null; if (f.wallTime < 0) f.wallTime = Math.min(0, f.wallTime + dt); }
     else f.wallNormal = null;
   }
+  if (g.mapId === "shipment") clampToShipment(f);
   if (f.pos.y < -20) killFighter(g, f, null);
 
   // weapons
@@ -869,6 +906,7 @@ function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
   const prevVy = f.vel.y, hy = moveAxis(g, f, "y", f.vel.y * dt);
   f.grounded = hy === 1 && prevVy <= 0; if (hy !== 0) f.vel.y = 0;
   if (f.titan) { f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw; }
+  if (g.mapId === "shipment") clampToShipment(f);
   if (f.pos.y < -20) killFighter(g, f, null);
   if (f.titanReloadUntil && g.time >= f.titanReloadUntil) { f.titanAmmo = w.mag; f.titanReloadUntil = 0; }
   if (inp.reload && !f.titanReloadUntil && f.titanAmmo < w.mag) f.titanReloadUntil = g.time + w.reload;

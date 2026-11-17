@@ -648,3 +648,20 @@ describe("anti-titan weapons", () => {
     expect(WEAPONS.slice(11).every((w) => (w.titanMult ?? 0) > 1)).toBe(true);
   });
 });
+
+import { buildShipment, clampToShipment, SHIPMENT_BOUNDS } from "./sim";
+describe("shipment joke map", () => {
+  it("has the 8 container pairs from the overhead map", () => {
+    expect(buildShipment().filter((x) => x.kind === "container" && x.max.y < 3)).toHaveLength(16);
+  });
+  it("players cannot leave the map", () => {
+    const f = { pos: { x: 50, y: 30, z: -50 }, vel: { x: 10, y: 0, z: -10 } };
+    clampToShipment(f);
+    expect(f.pos.x).toBe(SHIPMENT_BOUNDS.x); expect(f.pos.z).toBe(-SHIPMENT_BOUNDS.z); expect(f.vel.x).toBe(0);
+  });
+  it("practice can start on shipment", () => {
+    const g = createGame("bots", "P", undefined, "grapple", "shipment");
+    expect(g.mapId).toBe("shipment");
+    for (const f of g.fighters) { expect(Math.abs(f.pos.x)).toBeLessThanOrEqual(SHIPMENT_BOUNDS.x); expect(Math.abs(f.pos.z)).toBeLessThanOrEqual(SHIPMENT_BOUNDS.z); }
+  });
+});

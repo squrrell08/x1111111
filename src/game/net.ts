@@ -4,7 +4,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TUNING, WEAPONS, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, applyRemotePush, isCloaked, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
+  TUNING, WEAPONS, MAP_NAMES, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, applyRemotePush, isCloaked, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
 } from "./sim";
 
 export const MAX_PLAYERS = 10;
@@ -56,6 +56,9 @@ export class NetSession {
   /** post-game map votes for the ended match, keyed by presence id */
   votes: Record<string, MapId> = {};
   myVote: MapId | null = null;
+  /** admin joke-map request: set by the admin client, honoured when the next match starts */
+  forceShipment = false;
+  private forced: Record<string, boolean> = {};
 
   constructor(
     readonly code: string,
@@ -71,6 +74,7 @@ export class NetSession {
     });
     this.channel
       .on("broadcast", { event: "state" }, ({ payload }) => {
+        if (this.roster.some((r) => r.id === payload.id)) this.forced[payload.id] = payload.fm === "shipment";
         if (payload.round === this.match.id && this.roster.some((r) => r.id === payload.id)) upsertRemote(this.getGame(), payload);
       })
       .on("broadcast", { event: "hit" }, ({ payload }) => {
@@ -121,7 +125,7 @@ export class NetSession {
   private adoptMatch(w: MatchWire) {
     const g = this.getGame(), now = Date.now();
     const isNew = w.id !== this.appliedRoundId;
-    if (!MAP_ROTATION.includes(w.mapId)) return;
+    if (!(w.mapId in MAP_NAMES)) return;
     const prevId = this.match.id;
     if (prevId !== w.id) { this.votes = {}; this.myVote = null; }
     this.match = { ...w, endsAt: now + w.remaining, nextAt: now + w.nextIn };
@@ -142,7 +146,7 @@ export class NetSession {
     const n = this.roster.length;
     let changed = false;
     if (m.status === "waiting" && n >= MIN_PLAYERS) {
-      this.match = { id: crypto.randomUUID().slice(0, 8), status: "live", mapId: m.mapId, endsAt: now + TUNING.MATCH_TIME * 1000, nextAt: 0, winners: [], reason: "" };
+      this.match = { id: crypto.randomUUID().slice(0, 8), status: "live", mapId: this.wantsShipment() ? "shipment" : m.mapId === "shipment" ? "exoplanet" : m.mapId, endsAt: now + TUNING.MATCH_TIME * 1000, nextAt: 0, winners: [], reason: "" };
       changed = true;
     } else if (m.status === "live") {
       const live = g.fighters.filter((f) => !f.remote || this.roster.some((r) => r.id === f.netId));
@@ -182,7 +186,7 @@ export class NetSession {
       const me = g.fighters[0]!, q = (v: number) => Math.round(v * 100) / 100;
       this.send("state", {
         round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
-        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined, ck: isCloaked(g, me) || undefined,
+        yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined, ck: isCloaked(g, me) || undefined, fm: this.forceShipment ? "shipment" : undefined,
         tt: me.titanId, sc: me.shots, jc: me.jumps, dj: me.dblJumps, it: me.inTitan || undefined, tm: me.inTitan && me.titanMode || undefined, tb: me.inTitan && me.titanBlocking || undefined, ta: me.inTitan && me.titanAbilityUntil > g.time ? q(me.titanAbilityUntil - g.time) : undefined,
         ...(me.titan ? { tx: q(me.titan.pos.x), ty: q(me.titan.pos.y), tz: q(me.titan.pos.z), tyaw: q(me.titan.yaw), th: Math.round(me.titan.hp), td: q(Math.max(0, me.titan.landAt - g.time)) } : {}),
       });
@@ -205,6 +209,8 @@ export class NetSession {
     const live = Object.fromEntries(Object.entries(this.votes).filter(([id]) => this.roster.some((r) => r.id === id)));
     return tallyMapVotes(live, this.match.mapId);
   }
+
+  private wantsShipment() { return this.forceShipment || this.roster.some((r) => this.forced[r.id]); }
 
   get matchKey() { return `${this.code}:${this.match.id}`; }
 

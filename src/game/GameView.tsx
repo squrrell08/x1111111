@@ -24,9 +24,9 @@ import { ACTIONS, DEFAULT_BINDS, swapBinding, actionHeld, keyLabel, type Action,
 
 let binds: Binds = { ...DEFAULT_BINDS };
 type Settings = { titan: TitanId; gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
-  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean; volume: number; otherTracers: boolean; freeLook: boolean };
+  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean; volume: number; otherTracers: boolean; freeLook: boolean; shipment: boolean };
 const DEFAULTS: Settings = { titan: "ion", gadget: "grapple", binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
-  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true, volume: 0.6, otherTracers: true, freeLook: false };
+  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true, volume: 0.6, otherTracers: true, freeLook: false, shipment: false };
 const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
 
@@ -545,8 +545,10 @@ export default function GameView() {
     };
   }, []);
 
+  // admin joke map: the admin client asks the lobby to play Shipment from the next match
+  useEffect(() => { if (net.current) net.current.forceShipment = isAdmin && settings.shipment; });
   const lock = () => { unlockAudio(); wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments, isAdmin); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, isAdmin && settings.shipment ? "shipment" : practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments, isAdmin); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile || !accountWeaponAvailable(id, isAdmin)) return;
     const next = normalizeLoadout({ ...loadout, [slot]: id });
@@ -820,6 +822,7 @@ export default function GameView() {
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
                 <Slider label="Volume" min={0} max={1} step={0.05} value={settings.volume} onChange={(v) => { unlockAudio(); setSettings({ ...settings, volume: v }); }} />
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
+                {isAdmin && <Toggle label="Admin: Shipment joke map (practice now, online from the next match)" value={settings.shipment} onChange={(v) => setSettings({ ...settings, shipment: v })} />}
                 <Toggle label="Free camera in the air (flips)" value={settings.freeLook} onChange={(v) => setSettings({ ...settings, freeLook: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
                 <Slider label="Crosshair size" min={2} max={20} step={1} value={settings.crossSize} onChange={(v) => setSettings({ ...settings, crossSize: v })} />
