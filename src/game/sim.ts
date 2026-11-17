@@ -83,21 +83,29 @@ export const TUNING = {
 
 export type TitanId = "ion" | "legion" | "ronin";
 export type TitanAbility = { name: string; desc: string; cooldown: number; duration: number };
-export type TitanSpec = { id: TitanId; name: string; cls: string; desc: string; hp: number; speed: number; weapon: Weapon; ability: TitanAbility };
+export type TitanSpec = { id: TitanId; name: string; cls: string; desc: string; hp: number; speed: number; weapon: Weapon; ability: TitanAbility; ability2: { name: string; desc: string } };
 /** Arclight's charged beam, fired by its ability. */
 export const LASER_SHOT: Weapon = { name: "Laser Shot", cls: "Titan laser", damage: 700, rpm: 60, mag: 1, reload: 0, spread: 0, pellets: 1, auto: false, range: 220 };
 export const TITAN_SHIELD_SCALE = 0.25;
 export const PHASE_DASH_SPEED = 34;
+/** Wraith's broadsword, swung with fire while the sword is drawn. */
+export const TITAN_SWORD: Weapon = { name: "Broadsword", cls: "Titan sword", damage: 500, rpm: 75, mag: 0, reload: 0, spread: 0, pellets: 1, auto: true, range: 7.5, melee: true };
+/** Sword block (aim held with the sword out) lets this fraction of damage through. */
+export const SWORD_BLOCK_SCALE = 0.15;
+/** Vortex shield: seconds of energy when full, and regen per second while lowered. */
+export const VORTEX_TIME = 4, VORTEX_REGEN = 0.25;
+/** Bulwark's long-range mode: tighter, slower, harder-hitting cannon. */
+export const LONG_RANGE_CANNON: Weapon = { name: "Predator Cannon (Long Range)", cls: "Titan minigun", damage: 38, rpm: 600, mag: 100, reload: 4, spread: 0.006, pellets: 1, auto: true, range: 200 };
 export const TITANS: TitanSpec[] = [
   { id: "ion", name: "Arclight", cls: "Balanced", desc: "Rapid energy bolts with a long reach.", hp: 2500, speed: 7,
     weapon: { name: "Splitter Rifle", cls: "Titan rifle", damage: 45, rpm: 400, mag: 40, reload: 2.5, spread: 0.01, pellets: 1, auto: true, range: 160 },
-    ability: { name: "Laser Shot", desc: "Instant 700-damage beam.", cooldown: 10, duration: 0.3 } },
+    ability: { name: "Laser Shot", desc: "Instant 700-damage beam.", cooldown: 10, duration: 0.3 }, ability2: { name: "Vortex Shield", desc: "Toggle a shield that absorbs all incoming fire while energy lasts." } },
   { id: "legion", name: "Bulwark", cls: "Heavy", desc: "Spinning cannon that shreds at mid range.", hp: 3500, speed: 5.5,
     weapon: { name: "Predator Cannon", cls: "Titan minigun", damage: 30, rpm: 900, mag: 100, reload: 4, spread: 0.03, pellets: 1, auto: true, range: 140 },
-    ability: { name: "Gun Shield", desc: "Takes 75% less damage for 5 s.", cooldown: 14, duration: 5 } },
+    ability: { name: "Gun Shield", desc: "Takes 75% less damage for 5 s.", cooldown: 14, duration: 5 }, ability2: { name: "Mode Switch", desc: "Toggle between close-range spray and tight long-range fire." } },
   { id: "ronin", name: "Wraith", cls: "Assault", desc: "Wide shotgun blasts for close brawls.", hp: 1800, speed: 9.5,
     weapon: { name: "Leadwall", cls: "Titan shotgun", damage: 22, rpm: 110, mag: 6, reload: 2.2, spread: 0.06, pellets: 8, auto: false, range: 45 },
-    ability: { name: "Phase Dash", desc: "Blink forward, untouchable for 0.8 s.", cooldown: 10, duration: 0.8 } },
+    ability: { name: "Phase Dash", desc: "Blink forward, untouchable for 0.8 s.", cooldown: 10, duration: 0.8 }, ability2: { name: "Broadsword", desc: "Draw or stow a giant sword: fire to swing, aim to block bullets." } },
 ];
 export const titanById = (id: unknown) => TITANS.find((t) => t.id === id) ?? TITANS[0]!;
 export function normalizeTitan(value: unknown): TitanId { return titanById(value).id; }
@@ -354,7 +362,7 @@ export function buildExoplanet(): Box[] {
 
 function mapBoxes(map: MapId) { return map === "exoplanet" ? buildExoplanet() : map === "classic" ? buildClassicStackyard() : map === "foundry" ? buildFoundry() : buildStackyard(); }
 
-export type Input = { titan?: boolean; fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
+export type Input = { titan?: boolean; ability2?: boolean; aim?: boolean; fwd: number; right: number; jump: boolean; sprint?: boolean; slide?: boolean; grapple?: boolean; gadget?: boolean; fire: boolean; reload: boolean; weapon: number | null };
 
 export type Fighter = {
   id: number; name: string; pos: Vec3; vel: Vec3; yaw: number; pitch: number;
@@ -371,6 +379,8 @@ export type Fighter = {
   titanDash: number; titanDashUntil: number; titanJumpHeld: boolean;
   /** chassis ability: cooldown end, active effect end, edge detection */
   titanAbilityReadyAt: number; titanAbilityUntil: number; titanAbilityHeld: boolean;
+  /** second ability toggle (sword out / vortex up / long-range mode), its edge detection, vortex energy 0-1 and sword block */
+  titanMode: boolean; titanModeHeld: boolean; titanEnergy: number; titanBlocking: boolean;
   wallNormal: Vec3 | null; wallTime: number;
   /** Audio counters: total shots fired, jumps and double jumps (sent in snapshots). */
   shots: number; jumps: number; dblJumps: number;
@@ -440,7 +450,7 @@ function newFighter(id: number, name: string): Fighter {
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
     wallNormal: null, wallTime: 0, shots: 0, jumps: 0, dblJumps: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
-    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 3, titanDashUntil: 0, titanJumpHeld: false, titanAbilityReadyAt: 0, titanAbilityUntil: 0, titanAbilityHeld: false,
+    titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 3, titanDashUntil: 0, titanJumpHeld: false, titanAbilityReadyAt: 0, titanAbilityUntil: 0, titanAbilityHeld: false, titanMode: false, titanModeHeld: false, titanEnergy: 1, titanBlocking: false,
   };
 }
 
@@ -487,7 +497,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; sc?: number; jc?: number; dj?: number }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; tm?: boolean; tb?: boolean; sc?: number; jc?: number; dj?: number }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -502,6 +512,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.titanId = normalizeTitan(s.tt);
   f.inTitan = s.it === true;
   f.titanAbilityUntil = g.time + Math.max(0, Math.min(5, Number(s.ta) || 0));
+  f.titanMode = f.inTitan && s.tm === true; f.titanBlocking = f.titanMode && s.tb === true;
   if (typeof s.tx === "number" && typeof s.ty === "number" && typeof s.tz === "number") {
     const landAt = g.time + Math.max(0, Math.min(TUNING.TITAN_DROP_TIME, Number(s.td) || 0));
     f.titan = { pos: { x: s.tx, y: s.ty, z: s.tz }, yaw: Number(s.tyaw) || 0, hp: Number(s.th) || 0, landAt: f.titan && f.titan.landAt <= landAt ? f.titan.landAt : landAt };
@@ -561,11 +572,12 @@ export function embark(g: Game, f: Fighter) {
   if (!canEmbark(g, f) || !f.titan) return false;
   f.inTitan = true; f.pos = { ...f.titan.pos }; f.yaw = f.titan.yaw; f.vel = { x: 0, y: 0, z: 0 };
   f.grapple = null; f.sliding = false; f.wallNormal = null; f.sprinting = false; f.cloakUntil = 0;
-  const w = titanById(f.titanId).weapon; f.titanDash = TUNING.TITAN_DASH_CHARGES; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5; f.titanAbilityUntil = 0;
+  const w = titanById(f.titanId).weapon; f.titanDash = TUNING.TITAN_DASH_CHARGES; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5; f.titanAbilityUntil = 0; f.titanMode = false; f.titanBlocking = false;
   return true;
 }
 export function disembark(f: Fighter) {
   if (!f.inTitan || !f.titan) return;
+  f.titanMode = false; f.titanBlocking = false;
   f.inTitan = false; f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw;
   f.pos = { x: f.pos.x, y: f.pos.y + TUNING.TITAN_HEIGHT + 0.1, z: f.pos.z };
   f.vel = { x: 0, y: TUNING.JUMP_V, z: 0 }; f.grounded = false; f.jumpsLeft = 1;
@@ -573,14 +585,16 @@ export function disembark(f: Fighter) {
 /** Titan health hits zero: the pilot is ejected high into the air, unhurt. */
 function destroyTitan(g: Game, f: Fighter, by: Fighter | null) {
   const name = titanById(f.titanId).name;
-  f.inTitan = false; f.titan = null; f.titanMeter = 0;
+  f.inTitan = false; f.titan = null; f.titanMeter = 0; f.titanMode = false; f.titanBlocking = false;
   f.vel = { x: 0, y: TUNING.TITAN_EJECT_V, z: 0 }; f.pos.y += TUNING.TITAN_HEIGHT; f.grounded = false; f.jumpsLeft = 1;
   g.feed.push({ t: g.time, text: by && by !== f ? `${by.name} destroyed ${f.name}'s ${name}` : `${f.name}'s ${name} was destroyed` });
 }
-export const titanWeapon = (f: Fighter) => titanById(f.titanId).weapon;
+export const titanWeapon = (f: Fighter) => f.titanMode && f.titanId === "ronin" ? TITAN_SWORD : f.titanMode && f.titanId === "legion" ? LONG_RANGE_CANNON : titanById(f.titanId).weapon;
 export const titanAbilityActive = (g: Game, f: Fighter) => f.inTitan && g.time < f.titanAbilityUntil;
 /** Damage multiplier on a piloted titan: Gun Shield cuts it, Phase Dash ignores it. */
 export function titanDamageScale(g: Game, f: Fighter) {
+  if (f.inTitan && f.titanMode && f.titanId === "ion") return 0;
+  if (f.inTitan && f.titanBlocking && f.titanId === "ronin") return titanAbilityActive(g, f) ? 0 : SWORD_BLOCK_SCALE;
   if (!titanAbilityActive(g, f)) return 1;
   return f.titanId === "legion" ? TITAN_SHIELD_SCALE : f.titanId === "ronin" ? 0 : 1;
 }
@@ -800,7 +814,16 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
 
 /** Piloting a titan: slow heavy walk, no jumps, wall-runs or gadgets; fires the chassis weapon. */
 function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
-  const spec = titanById(f.titanId), w = spec.weapon;
+  const spec = titanById(f.titanId);
+  // second ability: E toggles sword / vortex / long-range mode
+  const modePressed = !!inp.ability2 && !f.titanModeHeld; f.titanModeHeld = !!inp.ability2;
+  if (modePressed && (f.titanMode || spec.id !== "ion" || f.titanEnergy > 0.2)) { f.titanMode = !f.titanMode; f.titanNextShot = Math.max(f.titanNextShot, g.time + 0.3); }
+  if (spec.id === "ion") {
+    if (f.titanMode) { f.titanEnergy -= dt / VORTEX_TIME; if (f.titanEnergy <= 0) { f.titanEnergy = 0; f.titanMode = false; } }
+    else f.titanEnergy = Math.min(1, f.titanEnergy + dt * VORTEX_REGEN);
+  }
+  f.titanBlocking = spec.id === "ronin" && f.titanMode && !!inp.aim;
+  const w = titanWeapon(f);
   const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
   let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
   const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
@@ -834,6 +857,11 @@ function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.titanReloadUntil && g.time >= f.titanReloadUntil) { f.titanAmmo = w.mag; f.titanReloadUntil = 0; }
   if (inp.reload && !f.titanReloadUntil && f.titanAmmo < w.mag) f.titanReloadUntil = g.time + w.reload;
   const canFire = inp.fire && (w.auto || !f.triggerHeld); f.triggerHeld = inp.fire;
+  if (spec.id === "ronin" && f.titanMode) {
+    if (inp.fire && !f.titanBlocking && g.time >= f.titanNextShot) { f.titanNextShot = g.time + 60 / w.rpm; fire(g, f, w, -4); }
+    return;
+  }
+  if (spec.id === "ion" && f.titanMode) return; // can't shoot through your own vortex
   if (canFire && !f.titanReloadUntil && g.time >= f.titanNextShot) {
     if (f.titanAmmo <= 0) f.titanReloadUntil = g.time + w.reload;
     else { f.titanAmmo--; f.titanNextShot = g.time + 60 / w.rpm; fire(g, f, w, -2); if (f.titanAmmo <= 0) f.titanReloadUntil = g.time + w.reload; }
@@ -923,7 +951,7 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
 }
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapon ?? 0) {
-  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : weapon === -3 ? "Laser Shot" : WEAPONS[weapon]?.name ?? "";
+  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : weapon === -3 ? "Laser Shot" : weapon === -4 ? "Broadsword" : WEAPONS[weapon]?.name ?? "";
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this

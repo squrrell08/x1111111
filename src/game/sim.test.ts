@@ -595,3 +595,33 @@ describe("titan abilities", () => {
     expect(p.titanAbilityReadyAt).toBe(ready);
   });
 });
+
+import { titanWeapon as twE, SWORD_BLOCK_SCALE } from "./sim";
+describe("titan second ability (E toggle)", () => {
+  const board = (id: "ion" | "legion" | "ronin") => {
+    const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100; p.titanId = id;
+    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; emD(g, p); return { g, p };
+  };
+  const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+  it("Wraith draws the sword with E and stows it with E again", () => {
+    const { g, p } = board("ronin");
+    st2(g, { ...idle, ability2: true }, 1 / 60); expect(twE(p).name).toBe("Broadsword");
+    st2(g, idle, 1 / 60); st2(g, { ...idle, ability2: true }, 1 / 60); expect(twE(p).name).toBe("Leadwall");
+  });
+  it("Wraith's sword blocks bullets while aim is held", () => {
+    const { g, p } = board("ronin");
+    st2(g, { ...idle, ability2: true }, 1 / 60); st2(g, { ...idle, aim: true }, 1 / 60);
+    expect(p.titanBlocking).toBe(true); expect(tds(g, p)).toBe(SWORD_BLOCK_SCALE);
+    st2(g, idle, 1 / 60); expect(tds(g, p)).toBe(1);
+  });
+  it("Arclight's vortex absorbs all damage and drops when energy runs out", () => {
+    const { g, p } = board("ion");
+    st2(g, { ...idle, ability2: true }, 1 / 60); expect(tds(g, p)).toBe(0);
+    for (let i = 0; i < 300; i++) st2(g, idle, 1 / 60);
+    expect(p.titanMode).toBe(false); expect(tds(g, p)).toBe(1);
+  });
+  it("Bulwark switches to the long-range cannon", () => {
+    const { g, p } = board("legion");
+    st2(g, { ...idle, ability2: true }, 1 / 60); expect(twE(p).spread).toBeLessThan(0.01);
+  });
+});

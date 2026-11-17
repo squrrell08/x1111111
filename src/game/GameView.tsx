@@ -119,6 +119,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const eyeHeight = useRef(TUNING.EYE);
   const titans = useRef<(THREE.Group | null)[]>([]);
   const titanArm = useRef<THREE.Group>(null);
+  const runPhase = useRef(0), sprintPose = useRef(0);
   const pilotWalk = useRef<{ x: number; y: number; z: number; phase: number; speed: number }[]>([]);
   const walk = useRef<{ x: number; z: number; phase: number; speed: number }[]>([]);
   const audio = useMemo(() => createAudioWatcher(), []);
@@ -138,7 +139,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
       fire: on("shoot"), reload: on("reload"), weapon: weaponForSlot(p, num),
-      slide: on("slide"), gadget: on("grapple"), titan: on("titan"), sprint: on("sprint") && !isAiming(p, aimHeld),
+      slide: on("slide"), gadget: on("grapple"), titan: on("titan"), ability2: on("ability2"), aim: aimHeld, sprint: on("sprint") && !isAiming(p, aimHeld),
     };
     step(g, inp, dt);
     audio(g);
@@ -193,6 +194,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const v = Math.hypot(src.x - wk.x, src.z - wk.z) / Math.max(dt, 1e-3); wk.x = src.x; wk.z = src.z;
       wk.speed += (Math.min(1, v / 9) - wk.speed) * (1 - Math.exp(-8 * dt)); wk.phase += dt * (2 + v * 0.9);
       const rig = body?.children[0] as THREE.Group | undefined; if (rig) animateTitan(rig, wk.phase, wk.speed);
+      if (rig) {
+        const bs = rig.getObjectByName("bigsword"), eg = rig.getObjectByName("extgun"), vx = rig.getObjectByName("vortex");
+        const swordOut = f.inTitan && f.titanMode && f.titanId === "ronin";
+        if (bs) { bs.visible = swordOut; bs.rotation.x = f.titanBlocking ? 1.6 : 0.9; bs.rotation.z = f.titanBlocking ? 1.3 : 0; }
+        if (eg) eg.visible = !swordOut;
+        if (vx) vx.visible = f.inTitan && f.titanMode && f.titanId === "ion";
+      }
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
@@ -229,7 +237,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     if (gun.current) {
       gun.current.position.copy(cam.position); gun.current.quaternion.copy(cam.quaternion);
       const kick = Math.min(0.25, Math.max(0, p.nextShot - g.time)) * 2;
-      const bob = Math.sin(g.time * 12) * 0.015 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9) * (p.grounded ? 1 : 0);
+      const spd = Math.hypot(p.vel.x, p.vel.z), moving = Math.min(1, spd / 9) * (p.grounded && !p.sliding ? 1 : 0);
+      runPhase.current += dt * (7 + spd * 0.55) * (moving > 0.05 ? 1 : 0);
+      const sprintT = p.sprinting && moving > 0.3 && !WEAPONS[p.weapon]?.melee ? 1 : 0;
+      sprintPose.current += (sprintT - sprintPose.current) * (1 - Math.exp(-10 * dt));
+      const rp = runPhase.current, sp = sprintPose.current;
+      const bob = Math.abs(Math.sin(rp)) * 0.03 * moving * (1 + sp);
       const reloadDip = p.reloadUntil ? 0.25 : 0;
       const held = gun.current.children[0];
       const melee = WEAPONS[p.weapon]?.melee;
@@ -239,7 +252,11 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         const hipX = Math.min(0.28, cam.aspect * 0.18);
         const target = new THREE.Vector3(aiming && !melee ? 0 : hipX - swing * 0.12, (aiming && !melee ? -0.12 : -0.26) - (aiming ? bob * 0.15 : bob) - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
         held.position.lerp(target, 1 - Math.exp(-20 * dt));
-        held.rotation.z = melee ? -swing * 0.5 : 0;
+        const sway = Math.sin(rp) * moving * (0.02 + sp * 0.04);
+        held.position.x += sway; held.position.y -= sp * 0.06;
+        held.rotation.z = melee ? -swing * 0.5 : sway * 2 + sp * 0.55;
+        held.rotation.y = sp * 0.75 + Math.cos(rp) * moving * 0.03;
+        held.rotation.x = -sp * 0.25 + Math.sin(rp * 2) * moving * 0.02;
       }
       gun.current.visible = p.alive && !p.inTitan && !isScoped(p, aimHeld);
     }
@@ -251,6 +268,22 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       const run = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 9), sway = Math.sin(g.time * 7) * 0.06 * run;
       const dash = g.time < p.titanDashUntil ? 0.25 : 0;
       if (arm) arm.children.forEach((c) => { c.visible = c.name === p.titanId; });
+      const fpv = arm?.getObjectByName(p.titanId);
+      if (fpv) {
+        const sword = p.titanId === "ronin" && p.titanMode, fpgun = fpv.getObjectByName("fpgun"), fps = fpv.getObjectByName("fpsword"), vx = fpv.getObjectByName("fpvortex");
+        if (fpgun) fpgun.visible = !sword;
+        if (vx) vx.visible = p.titanId === "ion" && p.titanMode;
+        if (fps) {
+          fps.visible = sword;
+          const sw = Math.max(0, Math.min(1, (p.titanNextShot - g.time) / 0.8)); // 1 at swing start → 0
+          const arc = Math.sin(sw * Math.PI);
+          const tx = p.titanBlocking ? 0.2 : 0.35 - arc * 1.2, ty = p.titanBlocking ? 1.2 : 0.55 + arc * 0.2;
+          fps.rotation.x += (tx - fps.rotation.x) * (1 - Math.exp(-18 * dt));
+          fps.rotation.z += ((p.titanBlocking ? 1.35 : -0.3 + arc * 1.1) - fps.rotation.z) * (1 - Math.exp(-18 * dt));
+          fps.rotation.y += ((p.titanBlocking ? 0 : ty - 0.55) - fps.rotation.y) * (1 - Math.exp(-18 * dt));
+          fps.position.x += ((p.titanBlocking ? -0.9 : 0) - fps.position.x) * (1 - Math.exp(-14 * dt));
+        }
+      }
       if (arm) { arm.scale.setScalar(0.7); arm.position.set(Math.min(0.45, cam.aspect * 0.4) + sway, -0.45 - Math.abs(sway) * 0.8 - (p.titanReloadUntil ? 0.4 : 0) - dash * 0.4, -1.6 + kick * 2 + dash); arm.rotation.z = sway * 0.5; }
     }
     if (!ready.current) { ready.current = true; gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); onReady(); }

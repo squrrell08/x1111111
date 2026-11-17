@@ -56,6 +56,20 @@ function TitanForearm({ start, end, color }: { start: [number, number, number]; 
   </group>;
 }
 
+/** Wraith's broadsword: long blade along -Z from the grip at the origin. */
+export function TitanSword({ length = 4.6 }: { length?: number }) {
+  return <group>
+    <mesh position={[0, 0, 0.35]}><boxGeometry args={[0.16, 0.16, 0.7]} /><Metal c="#1b1d20" /></mesh>
+    <mesh position={[0, 0, -0.05]}><boxGeometry args={[0.9, 0.22, 0.18]} /><Metal c="#3a3f45" m={0.8} /></mesh>
+    <mesh position={[0, 0, -0.15 - length / 2]}><boxGeometry args={[0.07, 0.55, length]} /><Metal c="#c4ccd4" m={0.95} r={0.15} /></mesh>
+    <mesh position={[0, 0.29, -0.15 - length / 2]}><boxGeometry args={[0.03, 0.04, length]} /><Glow c="#ff4d4d" i={1.4} /></mesh>
+  </group>;
+}
+/** Arclight's vortex shield: a glowing translucent disc. */
+export function VortexDisc({ r = 1.8 }: { r?: number }) {
+  return <mesh><circleGeometry args={[r, 32]} /><meshStandardMaterial color="#5ad1ff" emissive="#5ad1ff" emissiveIntensity={1.2} transparent opacity={0.28} side={THREE.DoubleSide} depthWrite={false} /></mesh>;
+}
+
 function TitanGrip({ variant, shadows }: { variant: TitanId; shadows: boolean }) {
   return <group>
     <TitanGun variant={variant} shadows={shadows} />
@@ -90,9 +104,11 @@ export const TitanMesh = ({ ref, shadows, color, variant = "ion" }: { ref?: (el:
           <mesh position={[0, -0.6, 0]} castShadow={shadows}><boxGeometry args={[0.45, 1, 0.5]} /><Metal c="#3d4248" /></mesh>
           <TitanForearm start={[0, -0.95, 0]} end={[-side * 0.1, -1.25, -0.32]} color={col} />
           <group position={[-side * 0.1, -1.25, -0.4]} scale={[side, 1, 1]}><TitanHand c={col} /></group>
-          {side === 1 && <group position={[-0.1, -0.85, -0.6]}><TitanGrip variant={variant} shadows={shadows} /></group>}
+          {side === 1 && <group name="extgun" position={[-0.1, -0.85, -0.6]}><TitanGrip variant={variant} shadows={shadows} /></group>}
+          {side === 1 && variant === "ronin" && <group name="bigsword" visible={false} position={[-0.1, -1.25, -0.4]} rotation={[0.9, 0, 0]}><TitanSword /></group>}
         </group>
       ))}
+      {variant === "ion" && <group name="vortex" visible={false} position={[0.6, 3, -1.8]}><VortexDisc /></group>}
       {/* chassis extras */}
       {variant === "ion" && [-1, 1].map((side) => <mesh key={`fin${side}`} position={[side * 0.7, 4.05, 0.3]} rotation={[0.4, 0, side * -0.3]}><boxGeometry args={[0.12, 0.7, 0.5]} /><Metal c={col} /></mesh>)}
       {variant === "legion" && <>
@@ -127,7 +143,9 @@ export const TitanArms = ({ ref }: { ref?: React.Ref<THREE.Group> }) => (
     <group>
       {(["ion", "legion", "ronin"] as const).map((v) => (
         <group key={v} name={v} visible={v === "ion"}>
-          <TitanGrip variant={v} shadows={false} />
+          <group name="fpgun"><TitanGrip variant={v} shadows={false} /></group>
+          {v === "ronin" && <group name="fpsword" visible={false} position={[0, -0.4, 0.2]}><TitanSword length={4.2} /></group>}
+          {v === "ion" && <group name="fpvortex" visible={false} position={[-0.6, 0.2, -2.2]}><VortexDisc r={1.6} /></group>}
           {/* right forearm into a gripping hand under the gun */}
           <TitanForearm start={[0.2, -0.4, 0.22]} end={[0.55, -0.8, 1.05]} color={TITAN_COLORS[v]} />
           <group position={[0, -0.4, 0.2]}><TitanHand c={TITAN_COLORS[v]} /></group>
@@ -154,6 +172,12 @@ const Forearm = ({ pos, rot, color }: { pos: [number, number, number]; rot: [num
   <group position={pos} rotation={rot}>
     <mesh><boxGeometry args={[0.075, 0.075, 0.3]} /><Metal c={color} r={0.7} m={0.2} /></mesh>
     <mesh position={[0, 0.04, 0]}><boxGeometry args={[0.08, 0.025, 0.18]} /><Metal c={color} r={0.5} m={0.3} /></mesh>
+    {/* elbow + upper arm running back past the camera edge so the whole arm reads at wide FOV */}
+    <mesh position={[0, 0, 0.17]}><sphereGeometry args={[0.048, 10, 8]} /><Metal c="#33373c" r={0.8} m={0.1} /></mesh>
+    <group position={[0, 0, 0.17]} rotation={[-0.55, 0, 0]}>
+      <mesh position={[0, 0, 0.26]}><boxGeometry args={[0.09, 0.09, 0.52]} /><Metal c={color} r={0.7} m={0.2} /></mesh>
+      <mesh position={[0, 0.05, 0.2]}><boxGeometry args={[0.095, 0.025, 0.28]} /><Metal c={color} r={0.5} m={0.3} /></mesh>
+    </group>
   </group>
 );
 

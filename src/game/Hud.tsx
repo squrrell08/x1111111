@@ -1,7 +1,7 @@
 // Titanfall-style HUDs for pilots and titans. Pure presentation: reads the simulation, never writes it.
 import { LOADOUT_SLOTS, TUNING, WEAPONS, titanById, titanWeapon, weaponStats, canEmbark, titanAbilityActive, type Game, type Fighter, type Gadget } from "./sim";
 import { keyLabel, type Binds } from "./bindings";
-import { GadgetIcon, WeaponIcon, TitanGlyph, DashIcon, EjectIcon, TitanAbilityIcon } from "./HudIcons";
+import { GadgetIcon, WeaponIcon, TitanGlyph, DashIcon, EjectIcon, TitanAbilityIcon, TitanAbility2Icon } from "./HudIcons";
 
 export const GADGET_NAMES: Record<Gadget, string> = { grapple: "Grapple", stim: "Stim", cloak: "Cloak", scanner: "Pulse Scanner", impulse: "Impulse Nade", none: "None" };
 
@@ -166,12 +166,13 @@ export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }:
         <div className="mb-4 flex items-end gap-4">
           <Ability label={`Dash ${Math.floor(p.titanDash)}/${TUNING.TITAN_DASH_CHARGES}`} keyName={keyLabel(binds.jump)} cooldown={p.titanDash < 1 ? Math.ceil((1 - p.titanDash) * TUNING.TITAN_DASH_RECHARGE) : 0}><DashIcon /></Ability>
           <Ability label={spec.ability.name} keyName={keyLabel(binds.grapple)} active={titanAbilityActive(g, p)} cooldown={titanAbilityActive(g, p) ? 0 : Math.max(0, Math.ceil(p.titanAbilityReadyAt - g.time))}><TitanAbilityIcon titan={spec.id} /></Ability>
+          <Ability label={spec.ability2.name + (p.titanId === "ion" ? ` ${Math.round(p.titanEnergy * 100)}%` : "")} keyName={keyLabel(binds.ability2)} active={p.titanMode}><TitanAbility2Icon titan={spec.id} /></Ability>
           <Ability label="Disembark" keyName={keyLabel(binds.titan)}><EjectIcon /></Ability>
           <div className="flex flex-col items-center gap-1">
             <WeaponIcon cls={tw.cls} width={120} />
             <span className="text-[10px] uppercase tracking-widest text-hud/70">{tw.name}</span>
           </div>
-          <div className="mb-4 text-4xl">{p.titanReloadUntil ? <span className="text-hud/40">··</span> : p.titanAmmo}</div>
+          <div className="mb-4 text-4xl">{p.titanMode && p.titanId === "ronin" ? <span className="text-xl">{p.titanBlocking ? "BLOCK" : "SWORD"}</span> : p.titanMode && p.titanId === "ion" ? <span className="text-xl">{Math.round(p.titanEnergy * 100)}%</span> : p.titanReloadUntil ? <span className="text-hud/40">··</span> : p.titanAmmo}</div>
         </div>
       </div>
     </>

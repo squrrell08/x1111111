@@ -1,9 +1,14 @@
 // HUD symbols: weapon silhouettes, gadget glyphs and titan glyphs. All draw in currentColor.
-import { Anchor, Syringe, EyeOff, Radar, Bomb, Ban, ChevronsRight, ArrowUpFromLine, Zap, ShieldHalf, Wind } from "lucide-react";
+import { Anchor, Syringe, EyeOff, Radar, Bomb, Ban, ChevronsRight, ArrowUpFromLine, Zap, ShieldHalf, Wind, Swords, CircleDot, Crosshair } from "lucide-react";
 import { WEAPONS, type Gadget, type TitanId } from "./sim";
 const ABILITY_ICONS = { ion: Zap, legion: ShieldHalf, ronin: Wind } as const;
 export function TitanAbilityIcon({ titan, size = 26 }: { titan: TitanId; size?: number }) {
   const I = ABILITY_ICONS[titan]; return <I size={size} strokeWidth={1.6} aria-hidden />;
+}
+
+const ABILITY2_ICONS = { ion: CircleDot, legion: Crosshair, ronin: Swords } as const;
+export function TitanAbility2Icon({ titan, size = 26 }: { titan: TitanId; size?: number }) {
+  const I = ABILITY2_ICONS[titan]; return <I size={size} strokeWidth={1.6} aria-hidden />;
 }
 
 const GADGET_ICONS = { grapple: Anchor, stim: Syringe, cloak: EyeOff, scanner: Radar, impulse: Bomb, none: Ban } as const;
@@ -42,6 +47,10 @@ export function WeaponIcon({ id, cls, width = 110 }: { id?: number; cls?: string
   if (w?.melee) return (
     <svg viewBox="0 0 120 40" width={width} height={width / 3} aria-hidden fill="currentColor">
       <path d="M20 22 L80 16 L104 20 L80 24 Z" /><rect x="8" y="18" width="16" height="8" rx="2" /><rect x="22" y="14" width="3" height="16" />
+    </svg>);
+  if (c === "Titan sword") return (
+    <svg viewBox="0 0 120 40" width={width} height={width / 3} aria-hidden fill="currentColor">
+      <path d="M30 17 L108 15 L116 20 L108 25 L30 23 Z" /><rect x="24" y="10" width="5" height="20" /><rect x="6" y="17" width="18" height="6" rx="2" />
     </svg>);
   if (c.startsWith("Titan")) return (
     <svg viewBox="0 0 120 40" width={width} height={width / 3} aria-hidden fill="currentColor">
