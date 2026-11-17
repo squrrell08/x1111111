@@ -625,3 +625,19 @@ describe("titan second ability (E toggle)", () => {
     st2(g, { ...idle, ability2: true }, 1 / 60); expect(twE(p).spread).toBeLessThan(0.01);
   });
 });
+
+import { createGame as cgH, TUNING as TH, step as stH } from "./sim";
+describe("pilot hitbox and headshots", () => {
+  const setup = () => { const g = cgH("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 2; const [p, e] = g.fighters as [any, any];
+    p.pos = { x: 0, y: 0, z: 0 }; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true; p.yaw = 0; p.weapon = 0; p.loadout = { primary: 0, secondary: 1, melee: 3 };
+    e.pos = { x: 0, y: 0, z: -8 }; e.hp = 100; e.vel = { x: 0, y: 0, z: 0 }; e.remote = true; e.netId = "x"; g.boxes = []; return { g, p, e }; };
+  it("pilots are 35% larger and headshots deal 1.5x", () => {
+    expect(TH.PILOT_SCALE).toBe(1.35); expect(TH.HEADSHOT_MULT).toBe(1.5);
+    const head = setup(); head.p.pitch = Math.atan2(2.2 - TH.EYE, 8);
+    stH(head.g, { fwd: 0, right: 0, jump: false, fire: true, reload: false, weapon: null }, 1 / 60);
+    const body = setup(); body.p.pitch = Math.atan2(1.0 - TH.EYE, 8);
+    stH(body.g, { fwd: 0, right: 0, jump: false, fire: true, reload: false, weapon: null }, 1 / 60);
+    const dmg = (g: any) => g.outbox.find((o: any) => o.type === "hit")?.dmg;
+    expect(dmg(head.g)).toBe(Math.round(dmg(body.g) * 1.5));
+  });
+});

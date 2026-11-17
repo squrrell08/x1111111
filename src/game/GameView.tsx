@@ -24,9 +24,9 @@ import { ACTIONS, DEFAULT_BINDS, swapBinding, actionHeld, keyLabel, type Action,
 
 let binds: Binds = { ...DEFAULT_BINDS };
 type Settings = { titan: TitanId; gadget: Gadget; binds: Binds; fov: number; sens: number; crossColor: string; crossSize: number; crossGap: number;
-  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean; volume: number };
+  shadows: boolean; textures: boolean; antialias: boolean; envLight: boolean; renderScale: number; fog: boolean; volume: number; otherTracers: boolean; freeLook: boolean };
 const DEFAULTS: Settings = { titan: "ion", gadget: "grapple", binds: DEFAULT_BINDS, fov: 100, sens: 1, crossColor: "#ffd23f", crossSize: 7, crossGap: 4,
-  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true, volume: 0.6 };
+  shadows: true, textures: true, antialias: true, envLight: true, renderScale: 1.5, fog: true, volume: 0.6, otherTracers: true, freeLook: false };
 const PERFORMANCE: Partial<Settings> = { shadows: false, textures: false, antialias: false, envLight: false, renderScale: 0.75, fog: false };
 const KIND_COLORS = { floor: "#5a5d61", wall: "#8b8f94", bridge: "#d9a21b", booth: "#c8ccd0" } as const;
 
@@ -133,7 +133,21 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     const aimHeld = on("aim");
     // look
     const s = 0.0022 * settings.sens * (isAiming(p, aimHeld) ? aimingFov(p, aimHeld, settings.fov) / settings.fov : 1);
-    p.yaw -= mouse.dx * s; p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
+    p.yaw -= mouse.dx * s;
+    const airborne = p.alive && !p.inTitan && !p.grounded && !p.wallNormal;
+    if (settings.freeLook && airborne) {
+      // free camera: pitch can roll past vertical for flips (yaw input reverses while upside down)
+      const inverted = Math.cos(p.pitch) < 0;
+      if (inverted) p.yaw += 2 * mouse.dx * s;
+      p.pitch -= mouse.dy * s;
+      p.pitch = Math.atan2(Math.sin(p.pitch), Math.cos(p.pitch)); // wrap to (-π, π]
+    } else {
+      if (Math.abs(p.pitch) > 1.5) {
+        // landed mid-flip: re-express the view upright so aim direction is unchanged
+        if (Math.cos(p.pitch) < 0) { p.pitch = Math.sign(p.pitch) * Math.PI - p.pitch; p.yaw += Math.PI; }
+      }
+      p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
+    }
     mouse.dx = mouse.dy = 0;
     const num = (["slot1", "slot2", "slot3"] as const).findIndex(on);
     const inp: Input = {
@@ -155,7 +169,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       return -(p.wallNormal.x * rx + p.wallNormal.z * rz) * 0.18;
     })() : 0;
     tilt.current += (targetTilt - tilt.current) * (1 - Math.exp(-10 * dt));
-    cam.rotation.set(Math.max(-1.5, Math.min(1.5, p.pitch + p.recoil.pitch)), p.yaw + p.recoil.yaw, tilt.current, "YXZ");
+    cam.rotation.set(Math.abs(p.pitch) > 1.5 ? p.pitch : Math.max(-1.5, Math.min(1.5, p.pitch + p.recoil.pitch)), p.yaw + p.recoil.yaw, tilt.current, "YXZ");
 
     const lerpK = 1 - Math.exp(-12 * dt);
     g.fighters.slice(1).forEach((f, i) => {
@@ -166,7 +180,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       }
       const m = bots.current[i]; if (!m) return;
       m.visible = f.alive && !f.inTitan; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
-      const PS = 1.15; // remote pilots render slightly larger so they read better at range
+      const PS = TUNING.PILOT_SCALE; // remote pilots render slightly larger so they read better at range
       m.scale.set(PS, PS * (f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1), PS);
       const pw = (pilotWalk.current[i] ??= { x: f.pos.x, y: f.pos.y, z: f.pos.z, phase: 0, speed: 0 });
       const vy = (f.pos.y - pw.y) / Math.max(dt, 1e-3); pw.y = f.pos.y;
@@ -204,7 +218,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     });
     tracers.current.forEach((m, i) => {
       if (!m) return; const t = g.tracers[i];
-      m.visible = !!t; if (!t) return;
+      m.visible = !!t && (t.byPlayer || settings.otherTracers); if (!t) return;
       const a = new THREE.Vector3(t.from.x, t.from.y, t.from.z), b = new THREE.Vector3(t.to.x, t.to.y, t.to.z);
       m.position.copy(a).lerp(b, 0.5); m.scale.set(1, 1, a.distanceTo(b)); m.lookAt(b);
     });
@@ -799,6 +813,7 @@ export default function GameView() {
                 <h2 className="font-display text-3xl uppercase">Settings</h2>
                 <Slider label="Volume" min={0} max={1} step={0.05} value={settings.volume} onChange={(v) => { unlockAudio(); setSettings({ ...settings, volume: v }); }} />
                 <Slider label="Field of view" min={70} max={120} step={1} value={settings.fov} onChange={(v) => setSettings({ ...settings, fov: v })} />
+                <Toggle label="Free camera in the air (flips)" value={settings.freeLook} onChange={(v) => setSettings({ ...settings, freeLook: v })} />
                 <Slider label="Mouse sensitivity" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(v) => setSettings({ ...settings, sens: v })} />
                 <Slider label="Crosshair size" min={2} max={20} step={1} value={settings.crossSize} onChange={(v) => setSettings({ ...settings, crossSize: v })} />
                 <Slider label="Crosshair gap" min={0} max={16} step={1} value={settings.crossGap} onChange={(v) => setSettings({ ...settings, crossGap: v })} />
@@ -821,6 +836,7 @@ export default function GameView() {
                 <Toggle label="Anti-aliasing" value={settings.antialias} onChange={(v) => setSettings({ ...settings, antialias: v })} />
                 <Toggle label="Reflections / ambient lighting" value={settings.envLight} onChange={(v) => setSettings({ ...settings, envLight: v })} />
                 <Toggle label="Fog" value={settings.fog} onChange={(v) => setSettings({ ...settings, fog: v })} />
+                <Toggle label="Show other players' bullet tracers" value={settings.otherTracers} onChange={(v) => setSettings({ ...settings, otherTracers: v })} />
                 <Slider label="Render resolution" min={0.5} max={2} step={0.25} value={settings.renderScale} onChange={(v) => setSettings({ ...settings, renderScale: v })} />
                 <div className="flex gap-3">
                   <button className="btn-ghost" onClick={() => setSettings({ ...settings, ...PERFORMANCE })}>Max performance</button>

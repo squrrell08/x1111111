@@ -21,6 +21,9 @@ export const TUNING = {
   WALLJUMP_UP: 8,
   RADIUS: 0.4,
   HEIGHT: 1.8,
+  /** pilots render and get hit 35% larger than their movement body */
+  PILOT_SCALE: 1.35,
+  HEADSHOT_MULT: 1.5,
   EYE: 1.6,
   MAX_SPEED: 30,
   GRAPPLE_RANGE: 32,
@@ -507,7 +510,15 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.name = s.n; f.target = { x: s.x, y: s.y, z: s.z }; f.yaw = s.yaw; f.pitch = s.pitch;
   f.alive = s.alive; f.kills = s.k; f.deaths = s.d; f.weapon = WEAPONS[s.w] ? s.w : 0;
   f.sliding = s.sliding === true;
-  if (typeof s.sc === "number") f.shots = s.sc; if (typeof s.jc === "number") f.jumps = s.jc; if (typeof s.dj === "number") f.dblJumps = s.dj;
+  if (typeof s.sc === "number") {
+    // remote shot fired: draw a tracer from their eye along their aim to the first wall
+    if (s.sc > f.shots && f.alive && s.alive && WEAPONS[f.weapon] && !WEAPONS[f.weapon]!.melee && !WEAPONS[f.weapon]!.rocket) {
+      const o = { x: s.x, y: s.y + (s.it ? TUNING.TITAN_EYE : TUNING.EYE), z: s.z }, d = aimDir(f);
+      const t = rayWorld(g, o, d, 160);
+      g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to: { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t }, byPlayer: false });
+    }
+    f.shots = s.sc;
+  } if (typeof s.jc === "number") f.jumps = s.jc; if (typeof s.dj === "number") f.dblJumps = s.dj;
   f.cloaked = s.ck === true;
   f.titanId = normalizeTitan(s.tt);
   f.inTitan = s.it === true;
@@ -870,7 +881,8 @@ function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
 
 export function eye(f: Fighter): Vec3 { return { x: f.pos.x, y: f.pos.y + (f.inTitan ? TUNING.TITAN_EYE : f.sliding ? TUNING.SLIDE_EYE : TUNING.EYE), z: f.pos.z }; }
 export function aimDir(f: Fighter): Vec3 {
-  const pitch = Math.max(-1.5, Math.min(1.5, f.pitch + f.recoil.pitch)), yaw = f.yaw + f.recoil.yaw;
+  // free-look flips can carry pitch past vertical; only clamp normal aiming
+  const raw = f.pitch + f.recoil.pitch, pitch = Math.abs(f.pitch) > 1.5 ? raw : Math.max(-1.5, Math.min(1.5, raw)), yaw = f.yaw + f.recoil.yaw;
   const cp = Math.cos(pitch);
   return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
 }
@@ -913,15 +925,15 @@ function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
     let t = w.pierce ? w.range : rayWorld(g, o, d, w.range), target: Fighter | null = null, head = false;
     for (const e of g.fighters) {
       if (e === f || !e.alive) continue;
-      const r = fighterRadius(e);
-      const h = rayBox(o, d, { x: e.pos.x - r, y: e.pos.y, z: e.pos.z - r }, { x: e.pos.x + r, y: e.pos.y + fighterHeight(e), z: e.pos.z + r });
-      if (h < t) { t = h; target = e; head = !e.inTitan && o.y + d.y * h > e.pos.y + 1.45; }
+      const sc = e.inTitan ? 1 : TUNING.PILOT_SCALE, r = fighterRadius(e) * sc, ht = fighterHeight(e) * sc;
+      const h = rayBox(o, d, { x: e.pos.x - r, y: e.pos.y, z: e.pos.z - r }, { x: e.pos.x + r, y: e.pos.y + ht, z: e.pos.z + r });
+      if (h < t) { t = h; target = e; head = !e.inTitan && !e.sliding && o.y + d.y * h > e.pos.y + 1.45 * sc; }
     }
     const to = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
     if (p === 0 && !w.melee) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
     if (target) {
       const falloff = w.cls !== "Sniper rifle" && !w.pierce && t > w.range * 0.5 ? 0.7 : 1;
-      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? 1.5 : 1), weaponId);
+      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? TUNING.HEADSHOT_MULT : 1), weaponId);
     }
   }
 }
