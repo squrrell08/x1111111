@@ -1,23 +1,25 @@
 import { describe, it, expect } from "vitest";
 import { RAILGUN } from "./progression";
 import { SKINS } from "./economy";
-import { WEAPONS, normalizeLoadout, SLOT_WEAPONS } from "./sim";
+import { WEAPONS, normalizeLoadout, SLOT_WEAPONS, LOADOUT_SLOTS, weaponSight } from "./sim";
 import { profileFromRow, accountWeaponAvailable } from "./account";
-import { normalizeAttachments } from "./attachments";
+import { normalizeAttachments, applyAttachments } from "./attachments";
 
 const row = { id: "x", kills: 0, deaths: 0, assists: 0, damage_dealt: 0, username: "a", display_name: "A", coins: 0, owned: [], equipped: "gilded", loadout: { primary: RAILGUN, secondary: 1, melee: 3 }, gadget: "grapple", xp: 0 };
 describe("everything unlocked (levels off)", () => {
   it("a brand new account owns every skin", () => expect(profileFromRow(row).wallet.owned).toHaveLength(SKINS.length));
-  it("non-admin accounts cannot equip the Arc-Rail even with all levels unlocked", () => {
-    expect(profileFromRow(row).loadout.primary).toBe(0);
-    expect(accountWeaponAvailable(RAILGUN, false)).toBe(false);
-    expect(profileFromRow({ ...row, attachments: { 10: { mag: "extmag" } } }).attachments[10]).toBeUndefined();
+  it("every account can equip the Arc-Rail", () => {
+    expect(profileFromRow(row).loadout.primary).toBe(RAILGUN);
+    expect(accountWeaponAvailable(RAILGUN, false)).toBe(true);
   });
-  it("admin accounts retain the Arc-Rail and its attachments", () => {
-    const admin = profileFromRow({ ...row, attachments: { 10: { mag: "extmag" } } }, true);
-    expect(admin.loadout.primary).toBe(RAILGUN);
-    expect(admin.attachments[10]).toEqual({ mag: "extmag" });
-    expect(accountWeaponAvailable(RAILGUN, true)).toBe(true);
+  it("rail gun extended mag: 120 rounds only for admin", () => {
+    expect(applyAttachments(WEAPONS[RAILGUN]!, { mag: "extmag" }, true).mag).toBe(120);
+    expect(applyAttachments(WEAPONS[RAILGUN]!, { mag: "extmag" }, false).mag).toBe(8);
+  });
+  it("rail gun has a scope", () => expect(weaponSight(RAILGUN)).toBe("scope"));
+  it("anti-titan slot sits on key 3 and melee on key 4", () => {
+    expect(LOADOUT_SLOTS).toEqual(["primary", "secondary", "antiTitan", "melee"]);
+    expect(SLOT_WEAPONS.antiTitan.map((i) => WEAPONS[i]!.name)).toEqual(["Charge Rifle", "Mag Launcher", "Thunderbolt", "Archer"]);
   });
   it("rail gun: 5 mag, one shot", () => {
     const rg = WEAPONS[RAILGUN];

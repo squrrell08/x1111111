@@ -82,6 +82,8 @@ export function shot(cls: string, dist = 0) {
     case "Melee": burst("bandpass", 1800, { vol: 0.25, decay: 0.12 }, k, 600); return;
     case "Rocket launcher": { const c = ac(); if (!c) return; const o = out(c, dist);
       burst("lowpass", 900, { vol: 0.8, decay: 0.6 }, k, 200, o); tone("sine", 80, 35, { vol: 0.6, decay: 0.3 }, k, o); burst("bandpass", 1500, { vol: 0.3, attack: 0.05, decay: 0.8 }, k, 400, o, 0.05); return; }
+    case "Mag launcher": case "Thunderbolt": case "Archer": shot("Rocket launcher", dist); return;
+    case "Charge rifle": gun(GUNS["Sniper rifle"]!, dist); tone("sawtooth", 200, 1800, { vol: 0.25, decay: 0.5 }, k); return;
     case "Railgun": gun(GUNS["Sniper rifle"]!, dist); tone("sawtooth", 3000, 300, { vol: 0.2, decay: 0.4 }, k); return;
     default: gun(GUNS[cls] ?? GUNS["Assault rifle"]!, dist);
   }

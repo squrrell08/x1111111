@@ -149,7 +149,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch - mouse.dy * s));
     }
     mouse.dx = mouse.dy = 0;
-    const num = (["slot1", "slot2", "slot3"] as const).findIndex(on);
+    const num = (["slot1", "slot2", "slot3", "slot4"] as const).findIndex(on);
     const inp: Input = {
       fwd: k("forward") - k("back"), right: k("right") - k("left"), jump: on("jump"),
       fire: on("shoot"), reload: on("reload"), weapon: weaponForSlot(p, num),
@@ -481,7 +481,7 @@ export default function GameView() {
     const clean = code;
     const g = createGame("online", profile ? name.trim().slice(0, 16) || profile.username : guestCallsign.current, profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET);
     g.fighters[0]!.skin = wallet.equipped;
-    if (profile) equipAttachments(g.fighters[0]!, profile.attachments);
+    if (profile) equipAttachments(g.fighters[0]!, profile.attachments, isAdmin);
     g.fighters[0]!.titanId = profile ? settings.titan : "ion";
     game.current = g;
     net.current = new NetSession(clean, true, g.fighters[0]!.name, () => game.current, () => {
@@ -546,7 +546,7 @@ export default function GameView() {
   }, []);
 
   const lock = () => { unlockAudio(); wrap.current?.querySelector("canvas")?.requestPointerLock?.(); setScreen("playing"); };
-  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
+  const startMatch = () => { net.current?.close(); net.current = null; setRoomInUrl(null); game.current = createGame("bots", "You", profile ? loadout : GUEST_LOADOUT, profile ? settings.gadget : GUEST_GADGET, practiceMap.current); game.current.fighters[0]!.skin = wallet.equipped; if (profile) equipAttachments(game.current.fighters[0]!, profile.attachments, isAdmin); game.current.fighters[0]!.titanId = profile ? settings.titan : "ion"; lock(); };
   const selectWeapon = (slot: keyof Loadout, id: number) => {
     if (!profile || !accountWeaponAvailable(id, isAdmin)) return;
     const next = normalizeLoadout({ ...loadout, [slot]: id });
@@ -709,9 +709,9 @@ export default function GameView() {
                 none: "Empty slot",
               })[gd];
               const titanDesc = (id: TitanId) => { const t = titanById(id); return `${t.cls} · ${t.hp} hull · ${t.speed} m/s · ${t.weapon.name} (${t.weapon.damage}${t.weapon.pellets > 1 ? `×${t.weapon.pellets}` : ""} dmg, ${t.weapon.mag} mag)`; };
-              const statLine = (id: number) => { const wp = profile ? applyAttachments(WEAPONS[id]!, profile.attachments[id]) : WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}`; };
+              const statLine = (id: number) => { const wp = profile ? applyAttachments(WEAPONS[id]!, profile.attachments[id], isAdmin) : WEAPONS[id]!; return wp.melee ? "One-hit kill · 2.4 m" : `${wp.damage}${wp.pellets > 1 ? `×${wp.pellets}` : ""} dmg · ${wp.mag} mag · ${wp.rocket ? `${wp.rocket.radius} m blast` : `${wp.rpm} rpm`}${wp.titanMult ? ` · ×${wp.titanMult} vs titans` : ""}`; };
               const rows: { key: string; label: string; title: string; sub: string; weapon?: number }[] = [
-                ...LOADOUT_SLOTS.map((slot) => ({ key: slot, label: slot, title: WEAPONS[loadout[slot]]!.name, sub: statLine(loadout[slot]), weapon: loadout[slot] })),
+                ...LOADOUT_SLOTS.map((slot) => ({ key: slot, label: slot === "antiTitan" ? "anti-titan" : slot, title: WEAPONS[loadout[slot]]!.name, sub: statLine(loadout[slot]), weapon: loadout[slot] })),
                 { key: "gadget", label: "gadget", title: gadgetName(settings.gadget), sub: gadgetDesc(settings.gadget) },
                 { key: "titan", label: "titan", title: titanById(settings.titan).name, sub: titanDesc(settings.titan) },
               ];
@@ -756,10 +756,10 @@ export default function GameView() {
                           <p className="text-[11px] text-muted-foreground">One attachment per weapon.</p>
                           <div className="flex flex-wrap items-center gap-2">
                             <button type="button" aria-pressed={!Object.keys(att).length} onClick={() => void setAttachment(row.weapon!, "muzzle", null)} className={`border px-2 py-1 text-xs ${!Object.keys(att).length ? "border-primary text-primary" : "border-border hover:bg-secondary"}`}>None</button>
-                            {ATTACHMENTS.filter((a) => attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const on = att[a.slot] === a.id; return <button key={a.id} type="button" aria-pressed={on} title={attachmentDesc(WEAPONS[row.weapon!], a)}
+                            {ATTACHMENTS.filter((a) => attachmentFits(WEAPONS[row.weapon!], a)).map((a) => { const on = att[a.slot] === a.id; return <button key={a.id} type="button" aria-pressed={on} title={attachmentDesc(WEAPONS[row.weapon!], a, isAdmin)}
                               onClick={() => void setAttachment(row.weapon!, a.slot, a.id)}
                               className={`border px-2 py-1 text-left text-xs ${on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-secondary"}`}>
-                              {a.name} <span className="opacity-75">· {attachmentDesc(WEAPONS[row.weapon!], a)}</span></button>; })}
+                              {a.name} <span className="opacity-75">· {attachmentDesc(WEAPONS[row.weapon!], a, isAdmin)}</span></button>; })}
                           </div>
                         </div>}
                       </div>}

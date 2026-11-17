@@ -25,7 +25,7 @@ export const attachmentSlotsFor = (w: Weapon | undefined): readonly AttachmentSl
   !w || w.melee ? [] : w.rocket ? ["mag"] : ATTACHMENT_SLOTS;
 /** The rocket launcher only accepts the Extended Mag. */
 export const attachmentFits = (w: Weapon | undefined, a: Attachment) =>
-  attachmentSlotsFor(w).includes(a.slot) && (!w?.rocket || a.id === "extmag");
+  attachmentSlotsFor(w).includes(a.slot) && (!w?.rocket || a.id === "extmag") && (!w?.titanMult || a.slot === "mag");
 export const ROCKET_EXTMAG = 3;
 /** Extended Mag on the rail gun: 120 rounds and no recoil. */
 export const RAIL_EXTMAG = 120;
@@ -49,18 +49,19 @@ export function normalizeAttachments(value: unknown, level: number, weapons: rea
 }
 
 /** Weapon stats with attachments applied, plus a recoil multiplier. */
-export function applyAttachments(w: Weapon, att: WeaponAttachments | undefined): Weapon & { recoilMul: number } {
+/** The 120-round no-recoil rail mag is admin-only; everyone else gets a normal Extended Mag. */
+export function applyAttachments(w: Weapon, att: WeaponAttachments | undefined, admin = false): Weapon & { recoilMul: number } {
   let recoil = 1, spread = 1, mag = 1, reload = 1;
   for (const slot of attachmentSlotsFor(w)) {
     const a = attachmentById(att?.[slot]);
     if (!a || !attachmentFits(w, a)) continue;
-    if (w.rocket) { mag = ROCKET_EXTMAG / w.mag; continue; }
-    if (w.pierce && a.id === "extmag") { mag = RAIL_EXTMAG / w.mag; recoil = 0; continue; }
+    if (w.rocket && !w.titanMult) { mag = ROCKET_EXTMAG / w.mag; continue; }
+    if (w.pierce && admin && a.id === "extmag") { mag = RAIL_EXTMAG / w.mag; recoil = 0; continue; }
     recoil *= a.recoil ?? 1; spread *= a.spread ?? 1; mag *= a.mag ?? 1; reload *= a.reload ?? 1;
   }
-  return { ...w, spread: w.spread * spread, mag: Math.round(w.mag * mag), reload: +(w.reload * reload).toFixed(2), recoilMul: w.pierce && att?.mag === "extmag" ? 0 : recoil };
+  return { ...w, spread: w.spread * spread, mag: Math.round(w.mag * mag), reload: +(w.reload * reload).toFixed(2), recoilMul: w.pierce && admin && att?.mag === "extmag" ? 0 : recoil };
 }
 
 /** Description adjusted for weapon-specific effects. */
-export const attachmentDesc = (w: Weapon | undefined, a: Attachment) =>
-  a.id === "extmag" && w?.pierce ? `${RAIL_EXTMAG} rounds · no recoil` : a.id === "extmag" && w?.rocket ? `${ROCKET_EXTMAG} rockets` : a.desc;
+export const attachmentDesc = (w: Weapon | undefined, a: Attachment, admin = false) =>
+  a.id === "extmag" && w?.pierce && admin ? `${RAIL_EXTMAG} rounds · no recoil` : a.id === "extmag" && w?.rocket ? `${ROCKET_EXTMAG} rockets` : a.desc;

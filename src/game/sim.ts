@@ -117,7 +117,7 @@ export type TitanUnit = { pos: Vec3; yaw: number; hp: number; landAt: number };
 
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
-  spread: number; pellets: number; auto: boolean; range: number; melee?: boolean; pierce?: boolean;
+  spread: number; pellets: number; auto: boolean; range: number; melee?: boolean; pierce?: boolean; titanMult?: number;
   rocket?: { speed: number; radius: number };
 };
 export const WEAPONS: Weapon[] = [
@@ -132,12 +132,17 @@ export const WEAPONS: Weapon[] = [
   { name: "Iron-6", cls: "Revolver", damage: 60, rpm: 160, mag: 6, reload: 1.8, spread: 0.006, pellets: 1, auto: false, range: 90 },
   { name: "Rupture-RL", cls: "Rocket launcher", damage: 120, rpm: 40, mag: 1, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 120, rocket: { speed: 32, radius: 5 } },
   { name: "Arc-Rail", cls: "Railgun", damage: 150, rpm: 1200, mag: 5, reload: 2.6, spread: 0, pellets: 1, auto: true, range: 250, pierce: true },
+  // Anti-titan (slot 3): weak against pilots, multiplied damage against titans
+  { name: "Charge Rifle", cls: "Charge rifle", damage: 45, rpm: 50, mag: 4, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 220, titanMult: 10 },
+  { name: "Mag Launcher", cls: "Mag launcher", damage: 35, rpm: 160, mag: 4, reload: 2.6, spread: 0, pellets: 1, auto: false, range: 90, rocket: { speed: 38, radius: 3 }, titanMult: 7 },
+  { name: "Thunderbolt", cls: "Thunderbolt", damage: 60, rpm: 45, mag: 2, reload: 3, spread: 0, pellets: 1, auto: false, range: 140, rocket: { speed: 16, radius: 9 }, titanMult: 10 },
+  { name: "Archer", cls: "Archer", damage: 70, rpm: 40, mag: 1, reload: 2.8, spread: 0, pellets: 1, auto: false, range: 320, rocket: { speed: 70, radius: 3.5 }, titanMult: 12 },
 ];
 
-export type Loadout = { primary: number; secondary: number; melee: number };
-export const LOADOUT_SLOTS = ["primary", "secondary", "melee"] as const;
-export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6, 10], secondary: [1, 7, 8, 9], melee: [3] };
-export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, melee: 3 };
+export type Loadout = { primary: number; secondary: number; antiTitan: number; melee: number };
+export const LOADOUT_SLOTS = ["primary", "secondary", "antiTitan", "melee"] as const;
+export const SLOT_WEAPONS: Record<keyof Loadout, readonly number[]> = { primary: [0, 2, 4, 5, 6, 10], secondary: [1, 7, 8, 9], antiTitan: [11, 12, 13, 14], melee: [3] };
+export const DEFAULT_LOADOUT: Loadout = { primary: 0, secondary: 1, antiTitan: 11, melee: 3 };
 export const GADGETS = ["grapple", "stim", "cloak", "scanner", "impulse", "none"] as const;
 export type Gadget = (typeof GADGETS)[number];
 export function normalizeGadget(value: unknown): Gadget { return (GADGETS as readonly unknown[]).includes(value) ? value as Gadget : "grapple"; }
@@ -165,7 +170,7 @@ export function normalizeLoadout(value: unknown, level = 50): Loadout {
     const id = candidate[slot];
     return typeof id === "number" && SLOT_WEAPONS[slot].includes(id) && (id !== 10 || level >= 50) ? id : DEFAULT_LOADOUT[slot];
   };
-  return { primary: valid("primary"), secondary: valid("secondary"), melee: valid("melee") };
+  return { primary: valid("primary"), secondary: valid("secondary"), antiTitan: valid("antiTitan"), melee: valid("melee") };
 }
 export function weaponForSlot(f: Fighter, slot: number): number | null {
   const key = LOADOUT_SLOTS[slot];
@@ -176,7 +181,7 @@ export type Sight = "iron" | "red-dot" | "scope" | "focus";
 export function weaponSight(weapon: number): Sight {
   const w = WEAPONS[weapon];
   if (w?.melee) return "focus";
-  if (w?.cls === "Sniper rifle" || w?.cls === "Marksman rifle") return "scope";
+  if (w?.cls === "Sniper rifle" || w?.cls === "Marksman rifle" || w?.cls === "Railgun" || w?.cls === "Charge rifle") return "scope";
   if (w?.cls === "Assault rifle" || w?.cls === "SMG" || w?.cls === "LMG") return "red-dot";
   return "iron";
 }
@@ -389,7 +394,7 @@ export type Fighter = {
   shots: number; jumps: number; dblJumps: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
-  loadout: Loadout; gadget: Gadget; skin?: string; attachments?: Attachments;
+  loadout: Loadout; gadget: Gadget; skin?: string; attachments?: Attachments; admin?: boolean;
   // bot brain
   goal?: Vec3; thinkAt?: number;
   // online: remote players are drawn from network state, never simulated
@@ -460,10 +465,10 @@ function newFighter(id: number, name: string): Fighter {
 /** Effective weapon stats for this fighter (attachments applied). */
 export function weaponStats(f: Fighter, id: number) {
   const w = WEAPONS[id];
-  return w ? applyAttachments(w, f.attachments?.[id]) : undefined;
+  return w ? applyAttachments(w, f.attachments?.[id], f.admin) : undefined;
 }
-export function equipAttachments(f: Fighter, att: Attachments) {
-  f.attachments = att; f.ammo = WEAPONS.map((_, i) => weaponStats(f, i)!.mag);
+export function equipAttachments(f: Fighter, att: Attachments, admin = false) {
+  f.attachments = att; f.admin = admin; f.ammo = WEAPONS.map((_, i) => weaponStats(f, i)!.mag);
 }
 export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "exoplanet"): Game {
   const g: Game = {
@@ -940,7 +945,7 @@ function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
 
 function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.weapon) {
   if (!target.alive) return;
-  if (target.inTitan) { amt *= titanDamageScale(g, target); if (amt <= 0) return; }
+  if (target.inTitan) { amt *= titanDamageScale(g, target) * (WEAPONS[weapon]?.titanMult ?? 1); if (amt <= 0) return; }
   if (target.remote) {
     if (by.id === 0 && target.netId) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId, dmg: Math.round(amt) }); }
     return;

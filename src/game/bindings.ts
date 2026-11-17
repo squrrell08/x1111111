@@ -1,13 +1,13 @@
 export const ACTIONS = [
   ["forward", "Move forward"], ["back", "Move back"], ["left", "Strafe left"], ["right", "Strafe right"],
   ["jump", "Jump"], ["slide", "Slide"], ["grapple", "Use gadget"], ["reload", "Reload"],
-  ["slot1", "Primary"], ["slot2", "Secondary"], ["slot3", "Melee"], ["scoreboard", "Scoreboard"],
+  ["slot1", "Primary"], ["slot2", "Secondary"], ["slot3", "Anti-titan"], ["slot4", "Melee"], ["scoreboard", "Scoreboard"],
   ["aim", "Aim"], ["shoot", "Shoot"], ["sprint", "Sprint"], ["titan", "Titan (call / board)"], ["ability2", "Titan ability 2 (toggle)"],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
 export type Binds = Record<Action, string>;
 export const DEFAULT_BINDS: Binds = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", jump: "Space", slide: "ControlLeft",
-  grapple: "KeyQ", reload: "KeyR", slot1: "Digit1", slot2: "Digit2", slot3: "Digit3", scoreboard: "Tab", aim: "Mouse2", shoot: "Mouse0", sprint: "ShiftLeft", titan: "KeyV", ability2: "KeyE" };
+  grapple: "KeyQ", reload: "KeyR", slot1: "Digit1", slot2: "Digit2", slot3: "Digit3", slot4: "Digit4", scoreboard: "Tab", aim: "Mouse2", shoot: "Mouse0", sprint: "ShiftLeft", titan: "KeyV", ability2: "KeyE" };
 export function swapBinding(binds: Binds, action: Action, code: string): Binds {
   const next = { ...binds };
   const clash = ACTIONS.find(([other]) => other !== action && next[other] === code)?.[0];

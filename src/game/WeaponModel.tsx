@@ -10,7 +10,7 @@ export default function WeaponModel({ weapon }: { weapon: number; textures?: boo
   }, []);
   const w = WEAPONS[weapon];
   if (!w) return null;
-  const length = w.cls === "Railgun" ? 1.2 : w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
+  const length = w.cls === "Railgun" || w.cls === "Charge rifle" ? 1.2 : w.cls === "Sniper rifle" ? 1.35 : w.cls === "Shotgun" ? 0.75 : w.cls === "Pistol" || w.cls === "Revolver" ? 0.3 : w.cls === "SMG" ? 0.45 : 0.65;
   return <group name={`weapon-${weapon}`}>
     {w.melee ? <>
       <mesh position={[0, 0, -0.24]} rotation={[Math.PI / 2, 0, 0]}><coneGeometry args={[0.065, 0.4, 4]} /><meshStandardMaterial color={palette.steel} metalness={0.85} roughness={0.25} /></mesh>

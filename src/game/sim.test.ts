@@ -35,14 +35,14 @@ describe("two-level Stackyard", () => {
 describe("three-slot loadout", () => {
   it("equips exactly one primary, one secondary, and melee in practice and online", () => {
     for (const mode of ["bots", "online"] as const) {
-      const g = createGame(mode, "Pilot", { primary: 2, secondary: 1, melee: 3 });
+      const g = createGame(mode, "Pilot", { primary: 2, secondary: 1, antiTitan: 11, melee: 3 });
       const p = g.fighters[0];
       if (!p) throw new Error("Missing player");
-      expect(p.loadout).toEqual({ primary: 2, secondary: 1, melee: 3 });
+      expect(p.loadout).toEqual({ primary: 2, secondary: 1, antiTitan: 11, melee: 3 });
       expect(p.weapon).toBe(2);
-      expect([0, 1, 2].map((slot) => weaponForSlot(p, slot))).toEqual([2, 1, 3]);
-      expect(weaponForSlot(p, 3)).toBeNull();
-      spawn(g, p); expect(p.loadout).toEqual({ primary: 2, secondary: 1, melee: 3 });
+      expect([0, 1, 2, 3].map((slot) => weaponForSlot(p, slot))).toEqual([2, 1, 11, 3]);
+      expect(weaponForSlot(p, 4)).toBeNull();
+      spawn(g, p); expect(p.loadout).toEqual({ primary: 2, secondary: 1, antiTitan: 11, melee: 3 });
     }
   });
   it("only switches to equipped weapons, preserving each weapon's ammunition", () => {
@@ -53,9 +53,9 @@ describe("three-slot loadout", () => {
     stepFighter(g, p, { ...idle, weapon: 0 }, 0.016); expect(p.weapon).toBe(0); expect(p.ammo[0]).toBe(7);
   });
   it("rejects weapons in the wrong slots and repairs invalid saved selections", () => {
-    expect(normalizeLoadout({ primary: 3, secondary: 2, melee: 0 })).toEqual({ primary: 0, secondary: 1, melee: 3 });
-    expect(normalizeLoadout(null)).toEqual({ primary: 0, secondary: 1, melee: 3 });
-    expect(normalizeLoadout({ primary: 2, secondary: 99, melee: -1 })).toEqual({ primary: 2, secondary: 1, melee: 3 });
+    expect(normalizeLoadout({ primary: 3, secondary: 2, melee: 0 })).toEqual({ primary: 0, secondary: 1, antiTitan: 11, melee: 3 });
+    expect(normalizeLoadout(null)).toEqual({ primary: 0, secondary: 1, antiTitan: 11, melee: 3 });
+    expect(normalizeLoadout({ primary: 2, secondary: 99, melee: -1 })).toEqual({ primary: 2, secondary: 1, antiTitan: 11, melee: 3 });
   });
 });
 describe("match rules", () => {
@@ -110,7 +110,7 @@ describe("expanded arsenal", () => {
     expect(SLOT_WEAPONS.primary).toEqual([0, 2, 4, 5, 6, 10]);
     expect(SLOT_WEAPONS.secondary).toEqual([1, 7, 8, 9]);
     expect(WEAPONS[9]?.cls).toBe("Rocket launcher");
-    expect(normalizeLoadout({ primary: 9, secondary: 9, melee: 3 })).toEqual({ primary: 0, secondary: 9, melee: 3 });
+    expect(normalizeLoadout({ primary: 9, secondary: 9, melee: 3 })).toEqual({ primary: 0, secondary: 9, antiTitan: 11, melee: 3 });
   });
   it("every added gun equips, fires and consumes its own ammunition", () => {
     for (const id of [4, 5, 6, 7, 8, 9]) {
@@ -181,11 +181,11 @@ describe("sniper scope", () => {
   });
   it("only allows marksman and sniper aiming, and clears on release, death and reload", () => {
     const { p } = arena();
-    const sights = ["red-dot", "red-dot", "iron", "focus", "scope", "scope", "red-dot", "iron", "iron", "iron", "iron"];
+    const sights = ["red-dot", "red-dot", "iron", "focus", "scope", "scope", "red-dot", "iron", "iron", "iron", "scope", "scope", "iron", "iron", "iron"];
     WEAPONS.forEach((_, id) => {
       p.weapon = id; p.alive = true; p.reloadUntil = 0;
-      expect(weaponSight(id)).toBe(sights[id]); expect(isAiming(p, true)).toBe(id === 4 || id === 5);
-      expect(aimingFov(p, true, 100)).toBe(id === 4 ? 40 : id === 5 ? 25 : 100);
+      expect(weaponSight(id)).toBe(sights[id]); expect(isAiming(p, true)).toBe(sights[id] === "scope");
+      expect(aimingFov(p, true, 100)).toBe(id === 5 ? 25 : sights[id] === "scope" ? 40 : 100);
       expect(aimingFov(p, false, 100)).toBe(100);
       p.alive = false; expect(isAiming(p, true)).toBe(false);
       p.alive = true; p.reloadUntil = 1; expect(aimingFov(p, true, 100)).toBe(100);
@@ -422,7 +422,7 @@ describe("map rotation", () => {
   it("keeps only Exoplanet in rotation and resets the round on it", () => {
     expect(MAP_ROTATION_ALL).toEqual(["exoplanet"]);
     expect(nextMap("exoplanet")).toBe("exoplanet");
-    const g = createGame("bots", "Pilot", { primary: 5, secondary: 9, melee: 3 }, "stim");
+    const g = createGame("bots", "Pilot", { primary: 5, secondary: 9, antiTitan: 11, melee: 3 }, "stim");
     expect(g.mapId).toBe("exoplanet");
     const p = g.fighters[0]!; p.kills = 20; p.titanMeter = 100; g.over = { winners: ["Pilot"], reason: "x" };
     resetRound(g, nextMap(g.mapId));
@@ -629,7 +629,7 @@ describe("titan second ability (E toggle)", () => {
 import { createGame as cgH, TUNING as TH, step as stH } from "./sim";
 describe("pilot hitbox and headshots", () => {
   const setup = () => { const g = cgH("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 2; const [p, e] = g.fighters as [any, any];
-    p.pos = { x: 0, y: 0, z: 0 }; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true; p.yaw = 0; p.weapon = 0; p.loadout = { primary: 0, secondary: 1, melee: 3 };
+    p.pos = { x: 0, y: 0, z: 0 }; p.vel = { x: 0, y: 0, z: 0 }; p.grounded = true; p.yaw = 0; p.weapon = 0; p.loadout = { primary: 0, secondary: 1, antiTitan: 11, melee: 3 };
     e.pos = { x: 0, y: 0, z: -8 }; e.hp = 100; e.vel = { x: 0, y: 0, z: 0 }; e.remote = true; e.netId = "x"; g.boxes = []; return { g, p, e }; };
   it("pilots are 35% larger and headshots deal 1.5x", () => {
     expect(TH.PILOT_SCALE).toBe(1.35); expect(TH.HEADSHOT_MULT).toBe(1.5);
@@ -639,5 +639,12 @@ describe("pilot hitbox and headshots", () => {
     stH(body.g, { fwd: 0, right: 0, jump: false, fire: true, reload: false, weapon: null }, 1 / 60);
     const dmg = (g: any) => g.outbox.find((o: any) => o.type === "hit")?.dmg;
     expect(dmg(head.g)).toBe(Math.round(dmg(body.g) * 1.5));
+  });
+});
+
+describe("anti-titan weapons", () => {
+  it("multiply damage against titans only", () => {
+    expect(WEAPONS[11]!.titanMult).toBe(10);
+    expect(WEAPONS.slice(11).every((w) => (w.titanMult ?? 0) > 1)).toBe(true);
   });
 });

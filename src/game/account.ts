@@ -1,7 +1,7 @@
 // Player accounts: name + password. Guests play with fixed defaults and earn nothing.
 import { DEFAULT_LOADOUT, normalizeLoadout, type Loadout, type Gadget } from "./sim";
 import { normalizeWallet, skinsForLevel, type Wallet } from "./economy";
-import { MAX_LEVEL, RAILGUN } from "./progression";
+import { MAX_LEVEL } from "./progression";
 import { normalizeAttachments, type Attachments } from "./attachments";
 import { WEAPONS, normalizeGadget } from "./sim";
 
@@ -54,21 +54,20 @@ type Row = {
   attachments?: unknown;
 };
 /** Presentation eligibility only; the backend independently enforces role access. */
-export const accountWeaponAvailable = (id: number, isAdmin: boolean) => id !== RAILGUN || isAdmin;
+export const accountWeaponAvailable = (_id: number, _isAdmin: boolean) => true;
 
 export function profileFromRow(r: Row, isAdmin = false): Profile {
   const g = normalizeGadget(r.gadget);
   // levels are switched off for now: every account is fully unlocked
   const xp = r.xp ?? 0, level = MAX_LEVEL;
   const attachments = normalizeAttachments(r.attachments, level, WEAPONS);
-  if (!isAdmin) delete attachments[String(RAILGUN)];
   return {
     id: r.id, xp, level, attachments,
     stats: { kills: r.kills, deaths: r.deaths, assists: r.assists, damage: r.damage_dealt },
     username: r.username,
     displayName: r.display_name,
     wallet: normalizeWallet({ coins: r.coins, owned: skinsForLevel(level), equipped: r.equipped }),
-    loadout: normalizeLoadout(r.loadout as Loadout, isAdmin ? level : 0),
+    loadout: normalizeLoadout(r.loadout as Loadout, level),
     gadget: g,
   };
 }

@@ -39,6 +39,7 @@ const SHAPES: Record<string, Shape> = {
   Revolver: { barrel: 10, body: 30, stock: 0, mag: 0, pistol: true },
   "Rocket launcher": { barrel: 0, body: 0, stock: 0, mag: 0, tube: true },
   Railgun: { barrel: 44, body: 48, stock: 20, mag: 8, scope: true },
+  "Charge rifle": { barrel: 30, body: 52, stock: 18, mag: 0, scope: true },
 };
 /** Side-view silhouette for any weapon index (or a titan weapon class). */
 export function WeaponIcon({ id, cls, width = 110 }: { id?: number; cls?: string; width?: number }) {
@@ -58,7 +59,7 @@ export function WeaponIcon({ id, cls, width = 110 }: { id?: number; cls?: string
       <rect x="26" y="28" width="10" height="10" /><rect x="6" y="14" width="12" height="12" />
     </svg>);
   const s = SHAPES[c] ?? SHAPES["Assault rifle"]!;
-  if (s.tube) return (
+  if (s.tube || w?.rocket) return (
     <svg viewBox="0 0 120 40" width={width} height={width / 3} aria-hidden fill="currentColor">
       <rect x="6" y="10" width="104" height="14" rx="3" /><rect x="40" y="24" width="8" height="12" /><rect x="64" y="24" width="7" height="9" /><rect x="50" y="4" width="18" height="6" />
     </svg>);
