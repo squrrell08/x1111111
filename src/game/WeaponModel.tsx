@@ -6,9 +6,9 @@ import { WEAPONS, weaponSight } from "./sim";
 type V3 = [number, number, number];
 type Mat = "metal" | "grip" | "field" | "accent" | "steel" | "lens" | "glow";
 type Part = { k: "b" | "c" | "t"; p: V3; s: V3; m: Mat; r?: V3 };
-const box = (p: V3, s: V3, m: Mat = "metal", r?: V3): Part => ({ k: "b", p, s, m, r });
+const box = (p: V3, s: V3, m: Mat = "metal", r?: V3): Part => ({ k: "b", p, s, m, ...(r ? { r } : {}) });
 /** cylinder along Z: s = [radius, length, segments] */
-const cyl = (p: V3, s: V3, m: Mat = "steel", r?: V3): Part => ({ k: "c", p, s, m, r });
+const cyl = (p: V3, s: V3, m: Mat = "steel", r?: V3): Part => ({ k: "c", p, s, m, ...(r ? { r } : {}) });
 /** ring facing Z: s = [radius, tube, segments] */
 const ring = (p: V3, s: V3, m: Mat = "metal"): Part => ({ k: "t", p, s, m });
 
