@@ -31,3 +31,4 @@
 - [x] Distinct titan models + hands, pilot first-person hands, TF2-style pilot body, titan abilities (Q), 3 dashes, synthesized sound.
 - [x] Restrict Arc-Rail to admins, remove non-admin saved equipment, test account access and loadout visibility.
 - [x] Fix gripping titan hands on all chassis and match first-person pilot arm armor to every selected skin; check desktop and phone (final smaller titan framing verified on phone; desktop recheck timed out).
+- [x] Titanfall 2-style procedural models for all weapons (no asset packs)
