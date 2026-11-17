@@ -182,6 +182,13 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       m.visible = f.alive && !f.inTitan; m.position.set(f.pos.x, f.pos.y, f.pos.z); m.rotation.y = f.yaw;
       const PS = TUNING.PILOT_SCALE; // remote pilots render slightly larger so they read better at range
       m.scale.set(PS, PS * (f.sliding ? TUNING.SLIDE_HEIGHT / TUNING.HEIGHT : 1), PS);
+      // free-cam flips: pitch past ~70° rolls the whole body around its middle so others see the flip
+      const ap = Math.abs(f.pitch), blend = Math.min(1, Math.max(0, (ap - 1.0) / 0.6)), flip = f.pitch * blend * blend * (3 - 2 * blend);
+      m.rotation.order = "YXZ"; m.rotation.x = flip;
+      if (flip) {
+        const mid = new THREE.Vector3(0, 0.9 * PS, 0), turned = mid.clone().applyEuler(m.rotation);
+        m.position.set(f.pos.x + mid.x - turned.x, f.pos.y + mid.y - turned.y, f.pos.z + mid.z - turned.z);
+      }
       const pw = (pilotWalk.current[i] ??= { x: f.pos.x, y: f.pos.y, z: f.pos.z, phase: 0, speed: 0 });
       const vy = (f.pos.y - pw.y) / Math.max(dt, 1e-3); pw.y = f.pos.y;
       const spd = Math.hypot(f.pos.x - pw.x, f.pos.z - pw.z) / Math.max(dt, 1e-3); pw.x = f.pos.x; pw.z = f.pos.z;
