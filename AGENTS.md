@@ -50,3 +50,4 @@ use the editor.
 - Progression is switched off by treating every account as max level (client `profileFromRow` and backend `player_level()`); XP code is kept so leveling can return later.
 - Account weapon eligibility uses verified `is_admin` results for presentation; a profile-write trigger checks protected roles for every saved loadout and attachment update so RPC callers cannot bypass restricted weapons.
 - Sound is synthesized in `src/game/sound.ts` (Web Audio, no files); `gameAudio.ts` derives sounds from simulation state changes so the sim stays audio-free. Titan abilities live in the sim and ride snapshots as remaining active time.
+- Charge/lock-on, mantle, knife lunge, rodeo, doomed hull and empty-titan guarding live in the pure simulation (tuned via `TUNING`); doomed rides snapshots as `dm`, rodeo and auto-titan damage reuse shooter-owned hit events so no new network messages are needed.

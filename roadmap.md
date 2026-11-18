@@ -33,3 +33,7 @@
 - [x] Fix gripping titan hands on all chassis and match first-person pilot arm armor to every selected skin; check desktop and phone (final smaller titan framing verified on phone; desktop recheck timed out).
 - [x] Titanfall 2-style procedural models for all weapons (no asset packs)
 - [x] Admin-only Shipment joke map (settings toggle, practice + online next match, bounded)
+- [x] Batch 1: anti-titan nerfs (Archer 7x, Charge Rifle 6x, Thunderbolt 6x, Mag Launcher 4.5x), Charge Rifle hold-to-fire, Archer lock-on + homing + lock warning, headshot/armor hit sounds
+- [x] Batch 2: ledge mantling, knife lunge, slide-hopping, reload and weapon-draw animations
+- [x] Batch 3: doomed titan state with eject, cockpit-muffled audio, Titan OS voice, heavier titan footsteps
+- [x] Batch 4: titan rodeo, empty titans guard and shoot, bots call in titans
