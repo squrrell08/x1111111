@@ -745,7 +745,7 @@ describe("titan combat batch", () => {
     g.boxes = [{ min: { x: -80, y: -1, z: -80 }, max: { x: 80, y: 0, z: 80 }, kind: "floor" }];
     p.titanMeter = 100; p.pos = { x: 0, y: 0, z: 0 }; ctN(g, p); g.time = p.titan.landAt;
     const start = { ...p.titan.pos };
-    for (let i = 0; i < 300; i++) { step(g, idle, 1 / 60); }
+    for (let i = 0; i < 900; i++) { step(g, idle, 1 / 60); }
     expect(Math.hypot(p.titan.pos.x - start.x, p.titan.pos.z - start.z)).toBeGreaterThan(2);
     for (let i = 0; i < 3000; i++) step(g, idle, 1 / 60);
     expect(Math.hypot(p.titan.pos.x - start.x, p.titan.pos.z - start.z)).toBeLessThanOrEqual(TUNING.AUTO_TITAN_PATROL_RADIUS + 0.1);

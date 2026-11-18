@@ -37,3 +37,4 @@
 - [x] Batch 2: ledge mantling, knife lunge, slide-hopping, reload and weapon-draw animations
 - [x] Batch 3: doomed titan state with eject, cockpit-muffled audio, Titan OS voice, heavier titan footsteps
 - [x] Batch 4: titan rodeo, empty titans guard and shoot, bots call in titans
+- [x] Arc-Rail admin-only again (client + backend)

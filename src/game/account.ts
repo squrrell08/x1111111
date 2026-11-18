@@ -1,7 +1,7 @@
 // Player accounts: name + password. Guests play with fixed defaults and earn nothing.
 import { DEFAULT_LOADOUT, normalizeLoadout, type Loadout, type Gadget } from "./sim";
 import { normalizeWallet, skinsForLevel, type Wallet } from "./economy";
-import { MAX_LEVEL } from "./progression";
+import { MAX_LEVEL, RAILGUN } from "./progression";
 import { normalizeAttachments, type Attachments } from "./attachments";
 import { WEAPONS, normalizeGadget } from "./sim";
 
@@ -54,7 +54,7 @@ type Row = {
   attachments?: unknown;
 };
 /** Presentation eligibility only; the backend independently enforces role access. */
-export const accountWeaponAvailable = (_id: number, _isAdmin: boolean) => true;
+export const accountWeaponAvailable = (id: number, isAdmin: boolean) => id !== RAILGUN || isAdmin;
 
 export function profileFromRow(r: Row, isAdmin = false): Profile {
   const g = normalizeGadget(r.gadget);
@@ -67,7 +67,7 @@ export function profileFromRow(r: Row, isAdmin = false): Profile {
     username: r.username,
     displayName: r.display_name,
     wallet: normalizeWallet({ coins: r.coins, owned: skinsForLevel(level), equipped: r.equipped }),
-    loadout: normalizeLoadout(r.loadout as Loadout, level),
+    loadout: (() => { const l = normalizeLoadout(r.loadout as Loadout, level); return accountWeaponAvailable(l.primary, isAdmin) ? l : { ...l, primary: DEFAULT_LOADOUT.primary }; })(),
     gadget: g,
   };
 }

@@ -85,6 +85,13 @@
       "when": 1794932062705,
       "tag": "0011_anti_titan_slot_open_railgun",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795011280673,
+      "tag": "0012_arc_rail_admin_only",
+      "breakpoints": true
     }
   ]
 }

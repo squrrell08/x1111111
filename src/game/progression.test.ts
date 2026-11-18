@@ -8,9 +8,10 @@ import { normalizeAttachments, applyAttachments } from "./attachments";
 const row = { id: "x", kills: 0, deaths: 0, assists: 0, damage_dealt: 0, username: "a", display_name: "A", coins: 0, owned: [], equipped: "gilded", loadout: { primary: RAILGUN, secondary: 1, melee: 3 }, gadget: "grapple", xp: 0 };
 describe("everything unlocked (levels off)", () => {
   it("a brand new account owns every skin", () => expect(profileFromRow(row).wallet.owned).toHaveLength(SKINS.length));
-  it("every account can equip the Arc-Rail", () => {
-    expect(profileFromRow(row).loadout.primary).toBe(RAILGUN);
-    expect(accountWeaponAvailable(RAILGUN, false)).toBe(true);
+  it("only the admin account can equip the Arc-Rail", () => {
+    expect(profileFromRow(row).loadout.primary).toBe(0);
+    expect(profileFromRow(row, true).loadout.primary).toBe(RAILGUN);
+    expect(accountWeaponAvailable(RAILGUN, false)).toBe(false); expect(accountWeaponAvailable(RAILGUN, true)).toBe(true);
   });
   it("rail gun extended mag: 120 rounds only for admin", () => {
     expect(applyAttachments(WEAPONS[RAILGUN]!, { mag: "extmag" }, true).mag).toBe(120);
