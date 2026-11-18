@@ -110,6 +110,11 @@ export const TUNING = {
   /** disembarked titans guard: engage range and fire-rate multiplier vs piloted */
   AUTO_TITAN_RANGE: 60,
   AUTO_TITAN_RATE: 0.5,
+  /** autopilot shots deal this fraction of normal damage (75% nerf) */
+  AUTO_TITAN_DAMAGE: 0.25,
+  /** empty titans patrol around where they were left: radius (m) and walk speed (m/s) */
+  AUTO_TITAN_PATROL_RADIUS: 18,
+  AUTO_TITAN_PATROL_SPEED: 4,
 };
 
 export type TitanId = "ion" | "legion" | "ronin";
@@ -141,7 +146,7 @@ export const TITANS: TitanSpec[] = [
 export const titanById = (id: unknown) => TITANS.find((t) => t.id === id) ?? TITANS[0]!;
 export function normalizeTitan(value: unknown): TitanId { return titanById(value).id; }
 /** A called-in titan: falls until landAt, then can be boarded. */
-export type TitanUnit = { pos: Vec3; yaw: number; hp: number; landAt: number; doomed?: boolean; nextShot?: number };
+export type TitanUnit = { pos: Vec3; yaw: number; hp: number; landAt: number; doomed?: boolean; nextShot?: number; home?: Vec3; goal?: Vec3 | null; goalUntil?: number };
 
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
@@ -675,7 +680,7 @@ export function embark(g: Game, f: Fighter) {
 export function disembark(f: Fighter) {
   if (!f.inTitan || !f.titan) return;
   f.titanMode = false; f.titanBlocking = false;
-  f.inTitan = false; f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw;
+  f.inTitan = false; f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw; f.titan.home = { ...f.pos }; f.titan.goal = null;
   f.pos = { x: f.pos.x, y: f.pos.y + TUNING.TITAN_HEIGHT + 0.1, z: f.pos.z };
   f.vel = { x: 0, y: TUNING.JUMP_V, z: 0 }; f.grounded = false; f.jumpsLeft = 1;
 }
@@ -1229,7 +1234,7 @@ function stepRodeo(g: Game, f: Fighter, inp: Input) {
   return true;
 }
 /** A landed, empty titan guards its spot and shoots the nearest visible enemy. */
-function stepAutoTitan(g: Game, f: Fighter) {
+function stepAutoTitan(g: Game, f: Fighter, dt = 0) {
   const t = f.titan!, w = titanById(f.titanId).weapon, o = { x: t.pos.x, y: t.pos.y + TUNING.TITAN_EYE, z: t.pos.z };
   let best: Fighter | null = null, bestD = TUNING.AUTO_TITAN_RANGE, aim: Vec3 = o;
   for (const e of g.fighters) {
@@ -1240,12 +1245,29 @@ function stepAutoTitan(g: Game, f: Fighter) {
     if (rayWorld(g, o, { x: dx / dl, y: dy / dl, z: dz / dl }, dl) < dl - 0.5) continue;
     best = e; bestD = dl; aim = c;
   }
-  if (!best) return;
+  if (!best) { patrolTitan(g, t, dt); return; }
+  t.goal = null;
   t.yaw = Math.atan2(-(aim.x - o.x), -(aim.z - o.z));
   if (g.time < (t.nextShot ?? 0)) return;
   t.nextShot = g.time + 60 / (w.rpm * TUNING.AUTO_TITAN_RATE);
   g.tracers.push({ t: g.time, from: o, to: aim, byPlayer: false });
-  damage(g, best, f, w.damage * Math.max(1, w.pellets * 0.6), -6);
+  damage(g, best, f, w.damage * Math.max(1, w.pellets * 0.6) * TUNING.AUTO_TITAN_DAMAGE, -6);
+}
+
+/** No enemy in sight: walk between random points around the spot the titan was left at. */
+function patrolTitan(g: Game, t: TitanUnit, dt: number) {
+  const T = TUNING;
+  t.home ??= { ...t.pos };
+  const fits = (x: number, z: number, y: number) => !g.boxes.some((b) => x + T.TITAN_RADIUS > b.min.x && x - T.TITAN_RADIUS < b.max.x && z + T.TITAN_RADIUS > b.min.z && z - T.TITAN_RADIUS < b.max.z && y + T.TITAN_HEIGHT > b.min.y && y + 0.6 < b.max.y);
+  const ground = (x: number, z: number) => Math.max(0, ...g.boxes.filter((b) => x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && b.max.y <= t.pos.y + 0.6).map((b) => b.max.y));
+  if (!t.goal || g.time >= (t.goalUntil ?? 0) || Math.hypot(t.goal.x - t.pos.x, t.goal.z - t.pos.z) < 1) {
+    const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * (T.AUTO_TITAN_PATROL_RADIUS - 4);
+    t.goal = { x: t.home.x + Math.cos(a) * r, y: t.home.y, z: t.home.z + Math.sin(a) * r }; t.goalUntil = g.time + 10;
+  }
+  const dx = t.goal.x - t.pos.x, dz = t.goal.z - t.pos.z, dl = Math.hypot(dx, dz) || 1, step = T.AUTO_TITAN_PATROL_SPEED * dt;
+  const nx = t.pos.x + dx / dl * step, nz = t.pos.z + dz / dl * step, ny = ground(nx, nz);
+  if (Math.abs(ny - t.pos.y) > 0.6 || !fits(nx, nz, ny)) { t.goal = null; return; }
+  t.pos = { x: nx, y: ny, z: nz }; t.yaw = Math.atan2(-dx, -dz);
 }
 
 function botInput(g: Game, f: Fighter): Input {
@@ -1390,7 +1412,7 @@ export function step(g: Game, playerInput: Input, dt: number) {
     stepFighter(g, f, f.id === 0 ? playerInput : botInput(g, f), dt);
     if (g.over) return;
   }
-  for (const f of g.fighters) if (!f.remote && f.titan && !f.inTitan && g.time >= f.titan.landAt) stepAutoTitan(g, f);
+  for (const f of g.fighters) if (!f.remote && f.titan && !f.inTitan && g.time >= f.titan.landAt) stepAutoTitan(g, f, dt);
   if (g.over) return;
   stepRockets(g, dt);
   stepGrenades(g, dt);

@@ -736,6 +736,19 @@ describe("titan combat batch", () => {
     e.pos = { x: p.titan.pos.x + 10, y: 0, z: p.titan.pos.z };
     g.time = p.titan.landAt + 0.01; step(g, idle, 0.016);
     expect(e.hp).toBeLessThan(100);
+    // autopilot deals a quarter of the weapon's normal damage
+    const w = titanById(p.titanId).weapon;
+    expect(100 - e.hp).toBeCloseTo(w.damage * Math.max(1, w.pellets * 0.6) * 0.25, 5);
+  });
+  it("an empty titan with no enemies in sight patrols around where it was left", () => {
+    const g = createGame("bots", "P", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0] as any;
+    g.boxes = [{ min: { x: -80, y: -1, z: -80 }, max: { x: 80, y: 0, z: 80 }, kind: "floor" }];
+    p.titanMeter = 100; p.pos = { x: 0, y: 0, z: 0 }; ctN(g, p); g.time = p.titan.landAt;
+    const start = { ...p.titan.pos };
+    for (let i = 0; i < 300; i++) { step(g, idle, 1 / 60); }
+    expect(Math.hypot(p.titan.pos.x - start.x, p.titan.pos.z - start.z)).toBeGreaterThan(2);
+    for (let i = 0; i < 3000; i++) step(g, idle, 1 / 60);
+    expect(Math.hypot(p.titan.pos.x - start.x, p.titan.pos.z - start.z)).toBeLessThanOrEqual(TUNING.AUTO_TITAN_PATROL_RADIUS + 0.1);
   });
 });
 
