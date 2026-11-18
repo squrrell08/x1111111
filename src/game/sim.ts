@@ -72,10 +72,16 @@ export const TUNING = {
   /** meter % gained per kill */
   TITAN_KILL_BONUS: 20,
   TITAN_DROP_TIME: 3,
-  TITAN_EMBARK_DIST: 4,
-  TITAN_RADIUS: 1.2,
-  TITAN_HEIGHT: 4.5,
-  TITAN_EYE: 4,
+  /** titan size multiplier over the original 4.5 m chassis (models and hitboxes both use it) */
+  TITAN_SIZE: 1.6,
+  TITAN_EMBARK_DIST: 6.4,
+  TITAN_RADIUS: 1.92,
+  TITAN_HEIGHT: 7.2,
+  TITAN_EYE: 6.4,
+  /** boarding animation length: titan kneels, pilot climbs in, hatch shuts; controls locked meanwhile */
+  TITAN_EMBARK_TIME: 1.4,
+  /** grappling an enemy pilot yanks them toward you at this speed */
+  GRAPPLE_YANK: 20,
   TITAN_EJECT_V: 18,
   /** titan dash: Space spends a charge */
   TITAN_DASH_SPEED: 24,
@@ -458,6 +464,10 @@ export type Fighter = {
   mantles: number;
   /** rodeo: enemy fighter id whose titan we're riding, and when we climbed on */
   rodeo: number | null; rodeoAt: number;
+  /** grapple latched onto a titan: fighter id that owns it, and whether it's our own (board) or an enemy's (rodeo) */
+  grappleTitan: number | null;
+  /** boarding animation start time (-1 idle) and where the pilot stood */
+  embarkAt: number; embarkFrom: Vec3 | null;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
   loadout: Loadout; gadget: Gadget; skin?: string; attachments?: Attachments; admin?: boolean;
@@ -524,7 +534,7 @@ function newFighter(id: number, name: string): Fighter {
     sliding: false, slideHeld: false, slideUntil: 0,
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
-    wallNormal: null, wallTime: 0, shots: 0, jumps: 0, dblJumps: 0, chargeStart: 0, lockTarget: null, lockProgress: 0, drawnAt: -1, mantles: 0, rodeo: null, rodeoAt: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
+    wallNormal: null, wallTime: 0, shots: 0, jumps: 0, dblJumps: 0, chargeStart: 0, lockTarget: null, lockProgress: 0, drawnAt: -1, mantles: 0, rodeo: null, rodeoAt: 0, grappleTitan: null, embarkAt: -1, embarkFrom: null, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
     titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 3, titanDashUntil: 0, titanJumpHeld: false, titanAbilityReadyAt: 0, titanAbilityUntil: 0, titanAbilityHeld: false, titanMode: false, titanModeHeld: false, titanEnergy: 1, titanBlocking: false,
   };
@@ -573,7 +583,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; tm?: boolean; tb?: boolean; dm?: boolean; sc?: number; jc?: number; dj?: number }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; tm?: boolean; tb?: boolean; dm?: boolean; eb?: number; ro?: boolean; sc?: number; jc?: number; dj?: number }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -594,7 +604,9 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   } if (typeof s.jc === "number") f.jumps = s.jc; if (typeof s.dj === "number") f.dblJumps = s.dj;
   f.cloaked = s.ck === true;
   f.titanId = normalizeTitan(s.tt);
-  f.inTitan = s.it === true;
+  const wasIn = f.inTitan; f.inTitan = s.it === true;
+  if (f.inTitan && !wasIn) { const left = Math.max(0, Math.min(TUNING.TITAN_EMBARK_TIME, Number(s.eb) || 0)); f.embarkAt = left > 0 ? g.time - (TUNING.TITAN_EMBARK_TIME - left) : -1; }
+  f.rodeo = s.ro ? -1 : null;
   f.titanAbilityUntil = g.time + Math.max(0, Math.min(5, Number(s.ta) || 0));
   f.titanMode = f.inTitan && s.tm === true; f.titanBlocking = f.titanMode && s.tb === true;
   if (typeof s.tx === "number" && typeof s.ty === "number" && typeof s.tz === "number") {
@@ -654,6 +666,7 @@ export function canEmbark(g: Game, f: Fighter) {
 }
 export function embark(g: Game, f: Fighter) {
   if (!canEmbark(g, f) || !f.titan) return false;
+  f.embarkAt = g.time; f.embarkFrom = { ...f.pos }; f.grappleTitan = null;
   f.inTitan = true; f.pos = { ...f.titan.pos }; f.yaw = f.titan.yaw; f.vel = { x: 0, y: 0, z: 0 };
   f.grapple = null; f.sliding = false; f.wallNormal = null; f.sprinting = false; f.cloakUntil = 0;
   const w = titanById(f.titanId).weapon; f.titanDash = TUNING.TITAN_DASH_CHARGES; f.titanAmmo = w.mag; f.titanReloadUntil = 0; f.titanNextShot = g.time + 0.5; f.titanAbilityUntil = 0; f.titanMode = false; f.titanBlocking = false;
@@ -710,7 +723,7 @@ export function spawn(g: Game, f: Fighter) {
   f.sprinting = false;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
   f.stimHeld = false; f.stimUntil = 0; f.cloakUntil = 0; f.scanUntil = 0;
-  f.chargeStart = 0; f.lockTarget = null; f.lockProgress = 0; f.rodeo = null;
+  f.chargeStart = 0; f.lockTarget = null; f.lockProgress = 0; f.rodeo = null; f.grappleTitan = null; f.embarkAt = -1;
   if (f.inTitan) { f.inTitan = false; f.titan = null; }
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
@@ -747,11 +760,14 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.alive && !f.titan) f.titanMeter = Math.min(100, f.titanMeter + dt * 100 / T.TITAN_BUILD_TIME);
   if (f.alive && titanPressed) {
     if (f.inTitan && f.titan?.doomed) destroyTitan(g, f, null);
-    else if (f.inTitan) disembark(f);
+    else if (f.inTitan) { if (!embarking(g, f)) disembark(f); }
     else if (canEmbark(g, f)) embark(g, f);
     else if (!f.titan) callTitan(g, f);
   }
-  if (f.inTitan) { stepTitan(g, f, inp, dt); return; }
+  if (f.inTitan) {
+    if (embarking(g, f)) { f.vel = { x: 0, y: 0, z: 0 }; return; }
+    stepTitan(g, f, inp, dt); return;
+  }
   if (f.rodeo !== null && stepRodeo(g, f, inp)) return;
   const gadgetHeld = !!(inp.gadget ?? inp.grapple);
   const stimPressed = gadgetHeld && !f.stimHeld; f.stimHeld = gadgetHeld;
@@ -821,17 +837,43 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   const grapplePressed = grappleActive && !f.grappleHeld; f.grappleHeld = grappleActive;
   if (grapplePressed && !f.grapple && g.time >= f.grappleReadyAt) {
     const o = eye(f), d = aimDir(f), t = rayWorld(g, o, d, T.GRAPPLE_RANGE);
-    if (t < T.GRAPPLE_RANGE) {
-      f.grapple = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
+    const hit = grappleFighter(g, f, o, d, t);
+    if (hit && hit.kind === "pilot") {
+      // yank the other pilot toward us; remote players apply it through a shooter-owned push
+      const e = hit.f, dx = f.pos.x - e.pos.x, dz = f.pos.z - e.pos.z, dl = Math.hypot(dx, dz) || 1;
+      const v = { x: dx / dl * T.GRAPPLE_YANK, y: 6, z: dz / dl * T.GRAPPLE_YANK };
+      if (e.remote) { if (f.id === 0 && e.netId) g.outbox.push({ type: "push", target: e.netId, x: v.x, y: v.y, z: v.z }); }
+      else pushFighter(e, v);
+      f.grapple = hit.at; f.grappleUntil = g.time + 0.25; f.grappleTitan = -2; // -2: rope flash only, no self-pull
+    } else if (hit) {
+      f.grapple = hit.at; f.grappleTitan = hit.f.id; f.grappleUntil = g.time + T.GRAPPLE_MAX_TIME; f.sliding = false;
+    } else if (t < T.GRAPPLE_RANGE) {
+      f.grapple = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t }; f.grappleTitan = null;
       f.grappleUntil = g.time + T.GRAPPLE_MAX_TIME; f.sliding = false;
+    }
+  }
+  if (f.grapple && f.grappleTitan !== null && f.grappleTitan >= 0) {
+    // titan anchors follow the titan; reaching our own boards it, reaching an enemy's starts a rodeo
+    const e = g.fighters.find((o) => o.id === f.grappleTitan);
+    const own = e === f, body = !e ? null : own ? (e.titan && !e.inTitan ? e.titan.pos : null) : e.alive && e.inTitan ? e.pos : null;
+    if (!body) { f.grapple = null; f.grappleTitan = null; }
+    else {
+      f.grapple = { x: body.x, y: body.y + T.TITAN_HEIGHT * (own ? 0.55 : 0.9), z: body.z };
+      const near = Math.hypot(f.pos.x - body.x, f.pos.z - body.z) < T.TITAN_RADIUS + 1.4;
+      if (own && canEmbark(g, f) && near) { embark(g, f); return; }
+      if (!own && e && near && f.pos.y > body.y + T.TITAN_HEIGHT * 0.5) {
+        f.grapple = null; f.grappleTitan = null; f.grappleReadyAt = g.time + T.GRAPPLE_COOLDOWN;
+        f.rodeo = e.id; f.rodeoAt = g.time; f.sliding = false; f.wallNormal = null;
+        return;
+      }
     }
   }
   if (f.grapple) {
     const o = eye(f), a = f.grapple;
     const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, dl = Math.hypot(dx, dy, dz) || 1;
-    if (!grappleActive || dl < T.GRAPPLE_RELEASE_DIST || g.time >= f.grappleUntil) {
-      f.grapple = null; f.grappleReadyAt = g.time + T.GRAPPLE_COOLDOWN; f.jumpsLeft = Math.max(f.jumpsLeft, 1);
-    } else {
+    if (!grappleActive || (f.grappleTitan === null && dl < T.GRAPPLE_RELEASE_DIST) || g.time >= f.grappleUntil) {
+      f.grapple = null; f.grappleTitan = null; f.grappleReadyAt = g.time + T.GRAPPLE_COOLDOWN; f.jumpsLeft = Math.max(f.jumpsLeft, 1);
+    } else if (f.grappleTitan !== -2) {
       f.vel.x += dx / dl * T.GRAPPLE_PULL * dt; f.vel.y += dy / dl * T.GRAPPLE_PULL * dt; f.vel.z += dz / dl * T.GRAPPLE_PULL * dt;
       f.vel.y += T.GRAVITY * (1 - T.GRAPPLE_GRAVITY_SCALE) * dt; // partially cancel gravity below
       const sp = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
@@ -1138,6 +1180,26 @@ function tryMantle(g: Game, f: Fighter, hx: number, hz: number) {
   f.grounded = true; f.jumpsLeft = 1; f.wallNormal = null; f.wallTime = 0; f.mantles++;
   return true;
 }
+export const embarking = (g: Game, f: Fighter) => f.inTitan && f.embarkAt >= 0 && g.time < f.embarkAt + TUNING.TITAN_EMBARK_TIME;
+/** Grapple target along the aim ray in front of the first wall: enemy pilots get yanked, titans become moving anchors. */
+function grappleFighter(g: Game, f: Fighter, o: Vec3, d: Vec3, wallT: number): { f: Fighter; kind: "pilot" | "titan"; at: Vec3 } | null {
+  let best: { f: Fighter; kind: "pilot" | "titan"; at: Vec3 } | null = null, bestT = wallT;
+  const test = (e: Fighter, base: Vec3, r: number, h: number, kind: "pilot" | "titan") => {
+    const cx = base.x - o.x, cy = base.y + h / 2 - o.y, cz = base.z - o.z;
+    const t = cx * d.x + cy * d.y + cz * d.z;
+    if (t <= 0 || t >= bestT) return;
+    const p = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
+    if (Math.hypot(p.x - base.x, p.z - base.z) > r || p.y < base.y - 0.3 || p.y > base.y + h + 0.3) return;
+    best = { f: e, kind, at: p }; bestT = t;
+  };
+  for (const e of g.fighters) {
+    if (e === f) { if (e.titan && !e.inTitan && g.time >= e.titan.landAt) test(e, e.titan.pos, TUNING.TITAN_RADIUS * 1.2, TUNING.TITAN_HEIGHT, "titan"); continue; }
+    if (!e.alive) continue;
+    if (e.inTitan) test(e, e.pos, TUNING.TITAN_RADIUS * 1.2, TUNING.TITAN_HEIGHT, "titan");
+    else test(e, e.pos, 0.9 * TUNING.PILOT_SCALE, TUNING.HEIGHT * TUNING.PILOT_SCALE, "pilot");
+  }
+  return best;
+}
 /** Falling onto an enemy titan's back starts a rodeo. */
 function tryRodeo(g: Game, f: Fighter) {
   if (!f.alive || f.inTitan || f.vel.y > 0) return;
@@ -1155,7 +1217,8 @@ function stepRodeo(g: Game, f: Fighter, inp: Input) {
   const e = g.fighters.find((o) => o.id === f.rodeo);
   if (!f.alive || !e || !e.alive || !e.inTitan) { f.rodeo = null; return false; }
   const jump = inp.jump && !f.jumpHeld; f.jumpHeld = inp.jump;
-  f.pos = { x: e.pos.x + Math.sin(e.yaw) * 0.6, y: e.pos.y + TUNING.TITAN_HEIGHT, z: e.pos.z + Math.cos(e.yaw) * 0.6 };
+  f.pos = { x: e.pos.x + Math.sin(e.yaw) * TUNING.TITAN_RADIUS * 0.5, y: e.pos.y + TUNING.TITAN_HEIGHT * 0.88, z: e.pos.z + Math.cos(e.yaw) * TUNING.TITAN_RADIUS * 0.5 };
+  f.yaw = e.yaw;
   f.vel = { x: 0, y: 0, z: 0 }; f.grounded = true;
   const launch = (up: number, back: number) => {
     f.rodeo = null; f.grounded = false; f.jumpsLeft = 1;

@@ -544,7 +544,7 @@ describe("titans", () => {
     const { g, p } = setup();
     const enemy = { ...p, id: 9, netId: "e", remote: true, name: "E", titan: null, inTitan: false };
     g.mode = "online"; g.fighters.push(enemy);
-    p.titanId = "ronin"; p.titanMeter = 100; callTitan(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; embark(g, p);
+    p.titanId = "ronin"; p.titanMeter = 100; callTitan(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; embark(g, p); p.embarkAt = -1;
     applyRemoteHitT(g, "e", 400); expect(p.hp).toBe(100); expect(p.titan!.hp).toBe(titanById("ronin").hp - 400);
     for (let i = 0; i < 4; i++) applyRemoteHitT(g, "e", 400);
     expect(p.titan?.doomed).toBe(true); expect(p.titan?.hp).toBe(TUNING.TITAN_DOOM_HP); expect(p.inTitan).toBe(true);
@@ -560,7 +560,7 @@ describe("titan dash", () => {
   it("Space dashes, spends a charge, three charges max", () => {
     const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100;
     const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
-    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; expect(emD(g, p)).toBe(true);
+    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; expect(emD(g, p)).toBe(true); p.embarkAt = -1;
     expect(p.titanDash).toBe(TUNING.TITAN_DASH_CHARGES);
     st2(g, { ...idle, fwd: 1, jump: true }, 1 / 60);
     expect(Math.hypot(p.vel.x, p.vel.z)).toBeGreaterThan(20);
@@ -574,7 +574,7 @@ import { titanDamageScale as tds } from "./sim";
 describe("titan abilities", () => {
   const board = (id: "ion" | "legion" | "ronin") => {
     const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100; p.titanId = id;
-    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; emD(g, p); return { g, p };
+    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; emD(g, p); p.embarkAt = -1; return { g, p };
   };
   const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
   it("titans get three dashes", () => { expect(TUNING.TITAN_DASH_CHARGES).toBe(3); expect(board("ion").p.titanDash).toBe(3); });
@@ -602,7 +602,7 @@ import { titanWeapon as twE, SWORD_BLOCK_SCALE } from "./sim";
 describe("titan second ability (E toggle)", () => {
   const board = (id: "ion" | "legion" | "ronin") => {
     const g = cgD("bots", "You", undefined, "grapple", "exoplanet"); g.fighters.length = 1; const p = g.fighters[0]!; p.titanMeter = 100; p.titanId = id;
-    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; emD(g, p); return { g, p };
+    ctD(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; emD(g, p); p.embarkAt = -1; return { g, p };
   };
   const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
   it("Wraith draws the sword with E and stows it with E again", () => {
@@ -675,7 +675,7 @@ describe("titan combat batch", () => {
     const [p, e] = g.fighters as [any, any];
     g.boxes = [{ min: { x: -80, y: -1, z: -80 }, max: { x: 80, y: 0, z: 80 }, kind: "floor" }];
     p.pos = { x: 4, y: 0, z: 4 }; p.vel = { x: 0, y: 0, z: 0 };
-    e.titanId = titanId; e.titanMeter = 100; e.pos = { x: 4, y: 0, z: -16 }; e.yaw = 0; ctN(g, e); g.time = e.titan.landAt; e.pos = { ...e.titan.pos }; emN(g, e);
+    e.titanId = titanId; e.titanMeter = 100; e.pos = { x: 4, y: 0, z: -16 }; e.yaw = 0; ctN(g, e); g.time = e.titan.landAt; e.pos = { ...e.titan.pos }; emN(g, e); e.embarkAt = -1;
     return { g, p, e };
   };
   it("doomed titans drain 25 hull per second and eject when empty", () => {
@@ -736,5 +736,43 @@ describe("titan combat batch", () => {
     e.pos = { x: p.titan.pos.x + 10, y: 0, z: p.titan.pos.z };
     g.time = p.titan.landAt + 0.01; step(g, idle, 0.016);
     expect(e.hp).toBeLessThan(100);
+  });
+});
+
+import { createGame as cgG, step as stG, callTitan as ctG, embark as emG, embarking as ebG, stepFighter as sfG } from "./sim";
+describe("titan size, boarding animation and titan/pilot grapple", () => {
+  const flat = () => {
+    const g = cgG("bots", "P", undefined, "grapple", "exoplanet"); g.fighters.length = 2;
+    g.boxes = [{ min: { x: -80, y: -1, z: -80 }, max: { x: 80, y: 0, z: 80 }, kind: "floor" }];
+    const [p, e] = g.fighters as [any, any];
+    p.pos = { x: 0, y: 0, z: 0 }; p.vel = { x: 0, y: 0, z: 0 }; p.yaw = 0; p.pitch = 0;
+    return { g, p, e };
+  };
+  const idle = { fwd: 0, right: 0, jump: false, fire: false, reload: false, weapon: null };
+  it("titans are 60% bigger than the original 4.5 m chassis", () => {
+    expect(TUNING.TITAN_SIZE).toBe(1.6); expect(TUNING.TITAN_HEIGHT).toBeCloseTo(7.2); expect(TUNING.TITAN_RADIUS).toBeCloseTo(1.92);
+  });
+  it("boarding plays a 1.4 s animation with controls locked", () => {
+    const { g, p } = flat(); p.titanMeter = 100; ctG(g, p); g.time = p.titan.landAt; p.pos = { ...p.titan.pos };
+    expect(emG(g, p)).toBe(true); expect(ebG(g, p)).toBe(true);
+    const x = p.pos.x; sfG(g, p, { ...idle, fwd: 1 }, 0.1); expect(p.pos.x).toBe(x);
+    g.time += 1.41; expect(ebG(g, p)).toBe(false);
+  });
+  it("grappling an enemy pilot yanks them toward you", () => {
+    const { g, p, e } = flat(); e.pos = { x: 0, y: 0, z: -15 }; e.vel = { x: 0, y: 0, z: 0 }; p.pitch = -0.02;
+    sfG(g, p, { ...idle, gadget: true }, 1 / 60);
+    expect(e.vel.z).toBeGreaterThan(15);
+  });
+  it("grappling your own titan pulls you in and boards it", () => {
+    const { g, p } = flat(); p.titanMeter = 100; ctG(g, p); g.time = p.titan.landAt;
+    p.titan.pos = { x: 0, y: 0, z: -20 }; p.pitch = 0;
+    for (let i = 0; i < 200 && !p.inTitan; i++) { sfG(g, p, { ...idle, gadget: true }, 1 / 60); g.time += 1 / 60; }
+    expect(p.inTitan).toBe(true);
+  });
+  it("grappling an enemy titan pulls you onto it and starts a rodeo", () => {
+    const { g, p, e } = flat(); e.titanMeter = 100; ctG(g, e); g.time = e.titan.landAt; e.titan.pos = { x: 0, y: 0, z: -20 }; e.pos = { ...e.titan.pos }; emG(g, e); e.embarkAt = -1;
+    p.pitch = 0.25;
+    for (let i = 0; i < 300 && p.rodeo === null; i++) { sfG(g, p, { ...idle, gadget: true }, 1 / 60); g.time += 1 / 60; }
+    expect(p.rodeo).toBe(e.id);
   });
 });

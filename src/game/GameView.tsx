@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { MAP_ROTATION, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, TITANS, titanById, titanWeapon, canEmbark, type TitanId, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
+import { MAP_ROTATION, embarking, createGame, step, resetRound, WEAPONS, TUNING, DEFAULT_LOADOUT, LOADOUT_SLOTS, SLOT_WEAPONS, normalizeLoadout, normalizeGadget, equipAttachments, weaponStats, equipGadget, weaponForSlot, isCloaked, scannedBy, GADGETS, isAiming, weaponSight, isScoped, aimingFov, MAP_NAMES, nextMap, TITANS, titanById, titanWeapon, canEmbark, type TitanId, type MapId, type Gadget, type Loadout, type Game, type Input, type Box } from "./sim";
 import { supabase } from "@/integrations/supabase/client";
 import { kdRatio, accountEmail, usernameError, guestName, profileFromRow, accountWeaponAvailable, GUEST_LOADOUT, GUEST_GADGET, type Profile } from "./account";
 import { applyAttachments, ATTACHMENTS, attachmentSlotsFor, attachmentFits, attachmentDesc, attachmentById, type Attachments } from "./attachments";
@@ -114,6 +114,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
   const nades = useRef<(THREE.Mesh | null)[]>([]);
   const gun = useRef<THREE.Group>(null);
   const rope = useRef<THREE.Mesh>(null);
+  const hatch = useRef<THREE.Mesh>(null);
   const ready = useRef(false);
   const tilt = useRef(0);
   const eyeHeight = useRef(TUNING.EYE);
@@ -170,6 +171,30 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     })() : 0;
     tilt.current += (targetTilt - tilt.current) * (1 - Math.exp(-10 * dt));
     cam.rotation.set(Math.abs(p.pitch) > 1.5 ? p.pitch : Math.max(-1.5, Math.min(1.5, p.pitch + p.recoil.pitch)), p.yaw + p.recoil.yaw, tilt.current, "YXZ");
+    // boarding: climb up the titan's front facing it, swing round into the cockpit, hatch closes to black then opens
+    let fade = 0;
+    if (embarking(g, p) && p.embarkFrom) {
+      const u = (g.time - p.embarkAt) / TUNING.TITAN_EMBARK_TIME, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+      const from = new THREE.Vector3(p.embarkFrom.x, p.embarkFrom.y + TUNING.EYE, p.embarkFrom.z);
+      const chest = new THREE.Vector3(p.pos.x + fx * TUNING.TITAN_RADIUS * 1.3, p.pos.y + TUNING.TITAN_HEIGHT * 0.5, p.pos.z + fz * TUNING.TITAN_RADIUS * 1.3);
+      const seat = new THREE.Vector3(p.pos.x, p.pos.y + TUNING.TITAN_EYE, p.pos.z);
+      const ease = (x: number) => x * x * (3 - 2 * x);
+      if (u < 0.45) { const k = ease(u / 0.45); cam.position.lerpVectors(from, chest, k); cam.position.y += Math.sin(k * Math.PI) * 1.5; cam.rotation.set(0.25 - k * 0.15, p.yaw + Math.PI, 0, "YXZ"); }
+      else if (u < 0.75) { const k = ease((u - 0.45) / 0.3); cam.position.lerpVectors(chest, seat, k); cam.rotation.set(0.1 - k * 0.1, p.yaw + Math.PI * (1 - k), Math.sin(k * Math.PI) * 0.15, "YXZ"); fade = k; }
+      else { cam.position.copy(seat); cam.rotation.set(0, p.yaw, 0, "YXZ"); fade = 1 - (u - 0.75) / 0.25; }
+      eyeHeight.current = TUNING.TITAN_EYE;
+    }
+    // rodeo: hunched over the hatch, looking down, shaking harder as the plate comes loose
+    if (p.rodeo !== null && p.alive) {
+      const k = Math.min(1, (g.time - p.rodeoAt) / TUNING.RODEO_TIME), sh = (0.01 + k * 0.035);
+      cam.position.y = p.pos.y + 0.9;
+      cam.rotation.set(-0.85 + Math.sin(g.time * 23) * sh, p.yaw + Math.sin(g.time * 31) * sh, Math.sin(g.time * 17) * sh * 2, "YXZ");
+    }
+    if (hatch.current) {
+      hatch.current.visible = fade > 0.01;
+      hatch.current.position.copy(cam.position).add(new THREE.Vector3(0, 0, -0.2).applyQuaternion(cam.quaternion)); hatch.current.quaternion.copy(cam.quaternion);
+      (hatch.current.material as THREE.MeshBasicMaterial).opacity = Math.min(1, fade);
+    }
 
     const lerpK = 1 - Math.exp(-12 * dt);
     g.fighters.slice(1).forEach((f, i) => {
@@ -195,6 +220,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       pw.speed += (Math.min(1, spd / 10) - pw.speed) * Math.min(1, dt * 10); pw.phase += dt * (6 + spd * 0.9) * (pw.speed > 0.05 ? 1 : 0);
       const fig = m.children[0]; if (fig) animatePilot(fig, pw.phase, f.sliding ? 0 : pw.speed, f.remote ? Math.abs(vy) > 2 && !f.wallNormal : !f.grounded && !f.wallNormal);
       // cloak hides the body behind a faint shimmer; an active scan shows enemies through walls
+      if (f.rodeo !== null && fig) {
+        // rodeo: crouched on the titan's back, yanking at the hatch
+        const rider = g.fighters.find((o) => o.inTitan && Math.hypot(o.pos.x - f.pos.x, o.pos.z - f.pos.z) < TUNING.TITAN_RADIUS * 1.5);
+        if (rider) m.rotation.y = rider.yaw;
+        fig.rotation.x = 0.7 + Math.sin(g.time * 18) * 0.12; fig.position.y = -0.25 + Math.abs(Math.sin(g.time * 18)) * 0.06;
+      }
       const cloaked = isCloaked(g, f), scanned = scannedBy(g, p, f);
       m.children.forEach((c, ci) => { c.visible = ci < 3 ? !cloaked : ci === 3 ? cloaked && !scanned : scanned; });
     });
@@ -202,12 +233,16 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
     g.fighters.forEach((f, i) => {
       const m = titans.current[i]; if (!m) return;
       const t = f.titan;
-      m.visible = !!t && !(i === 0 && f.inTitan);
+      const eu = embarking(g, f) ? (g.time - f.embarkAt) / TUNING.TITAN_EMBARK_TIME : -1;
+      m.visible = !!t && !(i === 0 && f.inTitan && (eu < 0 || eu > 0.7));
       if (!t) return;
       const src = f.inTitan ? f.pos : t.pos, drop = Math.max(0, t.landAt - g.time) * 40;
-      m.position.set(src.x, src.y + drop, src.z); m.rotation.y = f.inTitan ? f.yaw : t.yaw;
-      const spec = titanById(f.titanId), sc = titanScale(spec.id);
-      m.scale.set(sc, 1, sc);
+      // boarding: the titan kneels to take its pilot, then stands back up
+      const kneel = eu >= 0 ? Math.sin(Math.min(1, eu) * Math.PI) : 0;
+      m.position.set(src.x, src.y + drop - kneel * TUNING.TITAN_HEIGHT * 0.18, src.z); m.rotation.y = f.inTitan ? f.yaw : t.yaw;
+      m.rotation.order = "YXZ"; m.rotation.x = -kneel * 0.3;
+      const spec = titanById(f.titanId), sc = titanScale(spec.id), S = TUNING.TITAN_SIZE;
+      m.scale.set(sc * S, S, sc * S);
       const body = m.children.find((c) => c.name === spec.id) as THREE.Group | undefined;
       m.children.forEach((c) => { c.visible = c === body; });
       // running animation from how far the titan moved this frame
@@ -287,7 +322,7 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       gun.current.visible = p.alive && !p.inTitan && !isScoped(p, aimHeld);
     }
     if (titanArm.current) {
-      titanArm.current.visible = p.alive && p.inTitan;
+      titanArm.current.visible = p.alive && p.inTitan && (!embarking(g, p) || g.time - p.embarkAt > TUNING.TITAN_EMBARK_TIME * 0.75);
       titanArm.current.position.copy(cam.position); titanArm.current.quaternion.copy(cam.quaternion);
       const kick = Math.min(0.1, Math.max(0, p.titanNextShot - g.time));
       const arm = titanArm.current.children[0];
@@ -366,6 +401,9 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
           <sphereGeometry args={[1, 16, 12]} /><meshBasicMaterial color={CONTAINER_COLORS[2]} transparent opacity={0.7} depthWrite={false} />
         </mesh>
       ))}
+      <mesh ref={hatch} visible={false} renderOrder={999}>
+        <planeGeometry args={[2, 2]} /><meshBasicMaterial color="#000000" transparent opacity={0} depthTest={false} depthWrite={false} />
+      </mesh>
       <mesh ref={rope} visible={false}>
         <boxGeometry args={[0.03, 0.03, 1]} />
         <meshBasicMaterial color="#2b2b2b" />

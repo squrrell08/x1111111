@@ -4,7 +4,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TUNING, WEAPONS, MAP_NAMES, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, applyRemotePush, isCloaked, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
+  TUNING, WEAPONS, MAP_NAMES, tallyMapVotes, MAP_ROTATION, applyRemoteDeath, applyRemoteHit, applyRemotePush, embarking, isCloaked, removeRemote, resetRound, nextMap, upsertRemote, type Game, type MapId,
 } from "./sim";
 
 export const MAX_PLAYERS = 10;
@@ -187,7 +187,7 @@ export class NetSession {
       this.send("state", {
         round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
         yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined, ck: isCloaked(g, me) || undefined, fm: this.forceShipment ? "shipment" : undefined,
-        tt: me.titanId, sc: me.shots, jc: me.jumps, dj: me.dblJumps, it: me.inTitan || undefined, tm: me.inTitan && me.titanMode || undefined, tb: me.inTitan && me.titanBlocking || undefined, ta: me.inTitan && me.titanAbilityUntil > g.time ? q(me.titanAbilityUntil - g.time) : undefined,
+        tt: me.titanId, sc: me.shots, jc: me.jumps, dj: me.dblJumps, it: me.inTitan || undefined, tm: me.inTitan && me.titanMode || undefined, tb: me.inTitan && me.titanBlocking || undefined, ta: me.inTitan && me.titanAbilityUntil > g.time ? q(me.titanAbilityUntil - g.time) : undefined, eb: embarking(g, me) ? q(me.embarkAt + TUNING.TITAN_EMBARK_TIME - g.time) : undefined, ro: me.rodeo !== null || undefined,
         ...(me.titan ? { tx: q(me.titan.pos.x), ty: q(me.titan.pos.y), tz: q(me.titan.pos.z), tyaw: q(me.titan.yaw), th: Math.round(me.titan.hp), td: q(Math.max(0, me.titan.landAt - g.time)), dm: me.titan.doomed || undefined } : {}),
       });
     }
