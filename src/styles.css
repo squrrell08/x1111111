@@ -228,3 +228,4 @@
     linear-gradient(to bottom, var(--cockpit-shade), transparent 12%, transparent 88%, var(--cockpit-shade));
 }
 .lobby-nav-item { clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.hud-doom-stripes { background: repeating-linear-gradient(-45deg, var(--hud-warn) 0 8px, var(--hud-panel) 8px 14px); }

@@ -21,7 +21,7 @@ describe("consistent gun recoil", () => {
   });
   it("repeats identical stationary bullet paths across full magazines for every gun", () => {
     for (const [id, w] of WEAPONS.entries()) {
-      if (w.melee || w.rocket) continue;
+      if (w.melee || w.rocket || w.charge) continue;
       const spray = () => {
         const { g, p } = setup(id);
         for (let n = 0; n < w.mag; n++) {

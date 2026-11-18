@@ -82,6 +82,28 @@ export const TUNING = {
   TITAN_DASH_CHARGES: 3,
   TITAN_DASH_RECHARGE: 5,
   TITAN_DASH_TIME: 0.25,
+  /** Charge Rifle: seconds the trigger must be held before the beam fires */
+  CHARGE_TIME: 0.8,
+  /** Archer: seconds of aim on a titan to lock, lock cone (radians), homing turn rate (rad/s) */
+  LOCK_TIME: 1.2,
+  LOCK_CONE: 0.14,
+  HOMING_TURN: 2.6,
+  /** ledge mantle: highest ledge above the feet a pilot can climb from mid-air */
+  MANTLE_HEIGHT: 1.8,
+  /** knife magnetism: range and forward cone (dot product) that snaps a swing onto a target */
+  LUNGE_RANGE: 3.5,
+  LUNGE_CONE: 0.75,
+  LUNGE_SPEED: 12,
+  /** doomed titans keep this much emergency hull, which drains per second */
+  TITAN_DOOM_HP: 500,
+  TITAN_DOOM_DECAY: 25,
+  /** rodeo: seconds to rip the hatch, hull damage dealt, launch speed off the titan */
+  RODEO_TIME: 2,
+  RODEO_DAMAGE: 1200,
+  RODEO_LAUNCH: 14,
+  /** disembarked titans guard: engage range and fire-rate multiplier vs piloted */
+  AUTO_TITAN_RANGE: 60,
+  AUTO_TITAN_RATE: 0.5,
 };
 
 export type TitanId = "ion" | "legion" | "ronin";
@@ -113,11 +135,13 @@ export const TITANS: TitanSpec[] = [
 export const titanById = (id: unknown) => TITANS.find((t) => t.id === id) ?? TITANS[0]!;
 export function normalizeTitan(value: unknown): TitanId { return titanById(value).id; }
 /** A called-in titan: falls until landAt, then can be boarded. */
-export type TitanUnit = { pos: Vec3; yaw: number; hp: number; landAt: number };
+export type TitanUnit = { pos: Vec3; yaw: number; hp: number; landAt: number; doomed?: boolean; nextShot?: number };
 
 export type Weapon = {
   name: string; cls: string; damage: number; rpm: number; mag: number; reload: number;
   spread: number; pellets: number; auto: boolean; range: number; melee?: boolean; pierce?: boolean; titanMult?: number;
+  /** hold-to-fire charge (Charge Rifle) or titan lock-on required before firing (Archer) */
+  charge?: boolean; lock?: boolean;
   rocket?: { speed: number; radius: number };
 };
 export const WEAPONS: Weapon[] = [
@@ -133,10 +157,10 @@ export const WEAPONS: Weapon[] = [
   { name: "Rupture-RL", cls: "Rocket launcher", damage: 120, rpm: 40, mag: 1, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 120, rocket: { speed: 32, radius: 5 } },
   { name: "Arc-Rail", cls: "Railgun", damage: 150, rpm: 1200, mag: 5, reload: 2.6, spread: 0, pellets: 1, auto: true, range: 250, pierce: true },
   // Anti-titan (slot 3): weak against pilots, multiplied damage against titans
-  { name: "Charge Rifle", cls: "Charge rifle", damage: 45, rpm: 50, mag: 4, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 220, titanMult: 10 },
-  { name: "Mag Launcher", cls: "Mag launcher", damage: 35, rpm: 160, mag: 4, reload: 2.6, spread: 0, pellets: 1, auto: false, range: 90, rocket: { speed: 38, radius: 3 }, titanMult: 7 },
-  { name: "Thunderbolt", cls: "Thunderbolt", damage: 60, rpm: 45, mag: 2, reload: 3, spread: 0, pellets: 1, auto: false, range: 140, rocket: { speed: 16, radius: 9 }, titanMult: 10 },
-  { name: "Archer", cls: "Archer", damage: 70, rpm: 40, mag: 1, reload: 2.8, spread: 0, pellets: 1, auto: false, range: 320, rocket: { speed: 70, radius: 3.5 }, titanMult: 12 },
+  { name: "Charge Rifle", cls: "Charge rifle", damage: 45, rpm: 50, mag: 4, reload: 2.4, spread: 0, pellets: 1, auto: false, range: 220, titanMult: 6, charge: true },
+  { name: "Mag Launcher", cls: "Mag launcher", damage: 35, rpm: 160, mag: 4, reload: 2.6, spread: 0, pellets: 1, auto: false, range: 90, rocket: { speed: 38, radius: 3 }, titanMult: 4.5 },
+  { name: "Thunderbolt", cls: "Thunderbolt", damage: 60, rpm: 45, mag: 2, reload: 3, spread: 0, pellets: 1, auto: false, range: 140, rocket: { speed: 16, radius: 9 }, titanMult: 6 },
+  { name: "Archer", cls: "Archer", damage: 70, rpm: 40, mag: 1, reload: 2.8, spread: 0, pellets: 1, auto: false, range: 320, rocket: { speed: 70, radius: 3.5 }, titanMult: 7, lock: true },
 ];
 
 export type Loadout = { primary: number; secondary: number; antiTitan: number; melee: number };
@@ -428,6 +452,12 @@ export type Fighter = {
   wallNormal: Vec3 | null; wallTime: number;
   /** Audio counters: total shots fired, jumps and double jumps (sent in snapshots). */
   shots: number; jumps: number; dblJumps: number;
+  /** Charge Rifle charge start (0 = idle); Archer lock target fighter id and progress 0-1; last weapon draw time */
+  chargeStart: number; lockTarget: number | null; lockProgress: number; drawnAt: number;
+  /** ledge mantles performed (audio counter) */
+  mantles: number;
+  /** rodeo: enemy fighter id whose titan we're riding, and when we climbed on */
+  rodeo: number | null; rodeoAt: number;
   weapon: number; ammo: number[]; nextShot: number; reloadUntil: number; triggerHeld: boolean;
   recoil: RecoilState;
   loadout: Loadout; gadget: Gadget; skin?: string; attachments?: Attachments; admin?: boolean;
@@ -442,7 +472,7 @@ export type Fighter = {
 };
 
 export type Hit = { t: number; from: Vec3; to: Vec3; byPlayer: boolean };
-export type Rocket = { pos: Vec3; dir: Vec3; by: Fighter; weapon: number; remaining: number };
+export type Rocket = { pos: Vec3; dir: Vec3; by: Fighter; weapon: number; remaining: number; homing?: Fighter };
 export type Explosion = { t: number; pos: Vec3; radius: number };
 export type Grenade = { pos: Vec3; vel: Vec3; by: Fighter; explodeAt: number };
 export type Game = {
@@ -450,6 +480,8 @@ export type Game = {
   rockets: Rocket[]; explosions: Explosion[]; grenades: Grenade[];
   feed: { t: number; text: string; killer?: string; victim?: string; weapon?: string }[]; over: null | { winners: string[]; reason: string };
   hitMarkerAt: number; damageAt: number; spawns: Vec3[];
+  /** last hit the local player landed: headshot, titan armor or normal body hit */
+  lastHit: { t: number; kind: "head" | "titan" | "body" };
   mode: "bots" | "online";
   mapId: MapId;
   /** events for the network layer to send (online mode) */
@@ -492,7 +524,7 @@ function newFighter(id: number, name: string): Fighter {
     sliding: false, slideHeld: false, slideUntil: 0,
     gadget: "grapple", grapple: null, grappleHeld: false, grappleUntil: 0, grappleReadyAt: 0,
     stimHeld: false, stimUntil: 0, stimReadyAt: 0, cloakUntil: 0, scanUntil: 0,
-    wallNormal: null, wallTime: 0, shots: 0, jumps: 0, dblJumps: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
+    wallNormal: null, wallTime: 0, shots: 0, jumps: 0, dblJumps: 0, chargeStart: 0, lockTarget: null, lockProgress: 0, drawnAt: -1, mantles: 0, rodeo: null, rodeoAt: 0, weapon: 0, loadout: { ...DEFAULT_LOADOUT }, ammo: WEAPONS.map((w) => w.mag), nextShot: 0, reloadUntil: 0, triggerHeld: false,
     recoil: freshRecoil(),
     titanId: "ion", titanMeter: 0, titan: null, inTitan: false, titanHeld: false, titanAmmo: 0, titanNextShot: 0, titanReloadUntil: 0, titanDash: 3, titanDashUntil: 0, titanJumpHeld: false, titanAbilityReadyAt: 0, titanAbilityUntil: 0, titanAbilityHeld: false, titanMode: false, titanModeHeld: false, titanEnergy: 1, titanBlocking: false,
   };
@@ -509,7 +541,7 @@ export function equipAttachments(f: Fighter, att: Attachments, admin = false) {
 export function createGame(mode: Game["mode"] = "bots", name = "You", loadout: Loadout = DEFAULT_LOADOUT, gadget: Gadget = "grapple", mapId: MapId = "exoplanet"): Game {
   const g: Game = {
     time: 0, boxes: mapBoxes(mapId), fighters: [], tracers: [], rockets: [], explosions: [], grenades: [], feed: [], over: null,
-    hitMarkerAt: -1, damageAt: -1, spawns: mapSpawns(mapId), mode, mapId, outbox: [],
+    hitMarkerAt: -1, damageAt: -1, lastHit: { t: -1, kind: "body" }, spawns: mapSpawns(mapId), mode, mapId, outbox: [],
   };
   g.fighters.push(newFighter(0, name));
   const player = g.fighters[0];
@@ -541,7 +573,7 @@ export function resetRound(g: Game, mapId: MapId) {
 }
 
 /** Adds or updates a remote player from a network snapshot. */
-export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; tm?: boolean; tb?: boolean; sc?: number; jc?: number; dj?: number }) {
+export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; k: number; d: number; w: number; sliding?: boolean; s?: string; u?: string; ck?: boolean; it?: boolean; tt?: string; tx?: number; ty?: number; tz?: number; tyaw?: number; th?: number; td?: number; ta?: number; tm?: boolean; tb?: boolean; dm?: boolean; sc?: number; jc?: number; dj?: number }) {
   let f = g.fighters.find((o) => o.netId === s.id);
   if (!f) {
     f = newFighter(1000 + g.fighters.length, s.n); f.netId = s.id; f.remote = true;
@@ -567,7 +599,7 @@ export function upsertRemote(g: Game, s: { id: string; n: string; x: number; y: 
   f.titanMode = f.inTitan && s.tm === true; f.titanBlocking = f.titanMode && s.tb === true;
   if (typeof s.tx === "number" && typeof s.ty === "number" && typeof s.tz === "number") {
     const landAt = g.time + Math.max(0, Math.min(TUNING.TITAN_DROP_TIME, Number(s.td) || 0));
-    f.titan = { pos: { x: s.tx, y: s.ty, z: s.tz }, yaw: Number(s.tyaw) || 0, hp: Number(s.th) || 0, landAt: f.titan && f.titan.landAt <= landAt ? f.titan.landAt : landAt };
+    f.titan = { pos: { x: s.tx, y: s.ty, z: s.tz }, yaw: Number(s.tyaw) || 0, hp: Number(s.th) || 0, landAt: f.titan && f.titan.landAt <= landAt ? f.titan.landAt : landAt, doomed: s.dm === true };
   } else f.titan = null;
   if (typeof s.s === "string") f.skin = s.s.slice(0, 16);
   f.uid = typeof s.u === "string" && /^[0-9a-f-]{36}$/.test(s.u) ? s.u : undefined;
@@ -678,6 +710,7 @@ export function spawn(g: Game, f: Fighter) {
   f.sprinting = false;
   f.grapple = null; f.grappleHeld = false; f.grappleReadyAt = 0;
   f.stimHeld = false; f.stimUntil = 0; f.cloakUntil = 0; f.scanUntil = 0;
+  f.chargeStart = 0; f.lockTarget = null; f.lockProgress = 0; f.rodeo = null;
   if (f.inTitan) { f.inTitan = false; f.titan = null; }
   f.yaw = Math.atan2(best.x, best.z); // face map center
 }
@@ -713,11 +746,13 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   const titanPressed = !!inp.titan && !f.titanHeld; f.titanHeld = !!inp.titan;
   if (f.alive && !f.titan) f.titanMeter = Math.min(100, f.titanMeter + dt * 100 / T.TITAN_BUILD_TIME);
   if (f.alive && titanPressed) {
-    if (f.inTitan) disembark(f);
+    if (f.inTitan && f.titan?.doomed) destroyTitan(g, f, null);
+    else if (f.inTitan) disembark(f);
     else if (canEmbark(g, f)) embark(g, f);
     else if (!f.titan) callTitan(g, f);
   }
   if (f.inTitan) { stepTitan(g, f, inp, dt); return; }
+  if (f.rodeo !== null && stepRodeo(g, f, inp)) return;
   const gadgetHeld = !!(inp.gadget ?? inp.grapple);
   const stimPressed = gadgetHeld && !f.stimHeld; f.stimHeld = gadgetHeld;
   if (f.alive && f.gadget === "stim" && stimPressed && g.time >= f.stimReadyAt) {
@@ -733,7 +768,7 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   }
   f.sprinting = f.alive && !!inp.sprint && inp.fwd > 0 && !inp.slide;
   const walkSpeed = (f.sprinting ? T.SPRINT_SPEED : T.WALK_SPEED) * (f.gadget === "stim" && g.time < f.stimUntil ? T.STIM_SPEED_MULTIPLIER : 1);
-  if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; f.recoil = freshRecoil(); }
+  if (inp.weapon !== null && inp.weapon !== f.weapon && Object.values(f.loadout).includes(inp.weapon) && WEAPONS[inp.weapon]) { f.weapon = inp.weapon; f.reloadUntil = 0; f.nextShot = g.time + 0.25; f.recoil = freshRecoil(); f.drawnAt = g.time; f.chargeStart = 0; f.lockProgress = 0; f.lockTarget = null; }
   const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
   // forward = -z rotated by yaw
   let wx = -sy * inp.fwd + cy * inp.right, wz = -cy * inp.fwd - sy * inp.right;
@@ -815,14 +850,18 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   // integrate
   const hx = moveAxis(g, f, "x", f.vel.x * dt);
   const hz = moveAxis(g, f, "z", f.vel.z * dt);
-  const prevVy = f.vel.y;
+  const prevVy = f.vel.y, wasGrounded = f.grounded;
   const hy = moveAxis(g, f, "y", f.vel.y * dt);
   f.grounded = hy === 1 && prevVy <= 0;
   if (hy !== 0) f.vel.y = 0;
   if (f.grounded) { f.jumpsLeft = 1; f.wallNormal = null; f.wallTime = 0; }
+  // slide-hop: landing with slide held drops straight back into a slide, keeping speed (no extra boost)
+  if (f.grounded && !wasGrounded && inp.slide && !f.sliding && Math.hypot(f.vel.x, f.vel.z) >= T.SLIDE_MIN_SPEED) { f.sliding = true; f.slideUntil = g.time + T.SLIDE_DURATION; }
+  const mantled = !f.grounded && (hx || hz) && inp.fwd > 0 && f.vel.y < 6 && tryMantle(g, f, hx, hz);
+  if (!mantled && f.rodeo === null) tryRodeo(g, f);
 
   // wall detection: airborne, moving fast, side contact
-  if (!f.grounded) {
+  if (!f.grounded && !mantled) {
     let n: Vec3 | null = null;
     if (hx) { n = { x: hx, y: 0, z: 0 }; f.vel.x = 0; }
     else if (hz) { n = { x: 0, y: 0, z: hz }; f.vel.z = 0; }
@@ -857,7 +896,20 @@ export function stepFighter(g: Game, f: Fighter, inp: Input, dt: number) {
   }
   if (f.reloadUntil && g.time >= f.reloadUntil) { f.ammo[f.weapon] = w.mag; f.reloadUntil = 0; }
   if (inp.reload && !f.reloadUntil && f.ammo[f.weapon]! < w.mag) f.reloadUntil = g.time + w.reload;
-  const canFire = inp.fire && (w.auto || !f.triggerHeld);
+  if (w.charge) {
+    // hold to charge; the beam fires once fully charged, releasing early vents the charge
+    if (inp.fire && !f.reloadUntil && g.time >= f.nextShot && (f.ammo[f.weapon] ?? 0) > 0) {
+      if (!f.chargeStart && !f.triggerHeld) f.chargeStart = g.time;
+      if (f.chargeStart && g.time - f.chargeStart >= T.CHARGE_TIME) {
+        f.chargeStart = 0; f.ammo[f.weapon] = (f.ammo[f.weapon] ?? 0) - 1; f.nextShot = g.time + 60 / w.rpm; fire(g, f, w); kickRecoil(f.recoil, f.weapon, g.time, w.recoilMul);
+        if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload;
+      }
+    } else f.chargeStart = 0;
+    f.triggerHeld = inp.fire;
+    return;
+  }
+  if (w.lock) updateLock(g, f, !!inp.aim && !f.reloadUntil, dt);
+  const canFire = inp.fire && (w.auto || !f.triggerHeld) && (!w.lock || f.lockProgress >= 1);
   f.triggerHeld = inp.fire;
   if (canFire && !f.reloadUntil && g.time >= f.nextShot) {
     if (f.ammo[f.weapon]! <= 0) f.reloadUntil = g.time + w.reload;
@@ -908,6 +960,7 @@ function stepTitan(g: Game, f: Fighter, inp: Input, dt: number) {
   if (f.titan) { f.titan.pos = { ...f.pos }; f.titan.yaw = f.yaw; }
   if (g.mapId === "shipment") clampToShipment(f);
   if (f.pos.y < -20) killFighter(g, f, null);
+  if (f.titan?.doomed) { f.titan.hp -= TUNING.TITAN_DOOM_DECAY * dt; if (f.titan.hp <= 0) { destroyTitan(g, f, null); return; } }
   if (f.titanReloadUntil && g.time >= f.titanReloadUntil) { f.titanAmmo = w.mag; f.titanReloadUntil = 0; }
   if (inp.reload && !f.titanReloadUntil && f.titanAmmo < w.mag) f.titanReloadUntil = g.time + w.reload;
   const canFire = inp.fire && (w.auto || !f.triggerHeld); f.triggerHeld = inp.fire;
@@ -952,8 +1005,28 @@ function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
   f.shots++;
   const o = eye(f), base = aimDir(f);
   if (w.rocket) {
-    g.rockets.push({ pos: { ...o }, dir: base, by: f, weapon: f.weapon, remaining: w.range });
+    const homing = w.lock && f.lockProgress >= 1 ? g.fighters.find((e) => e.id === f.lockTarget) : undefined;
+    g.rockets.push({ pos: { ...o }, dir: base, by: f, weapon: f.weapon, remaining: w.range, ...(homing ? { homing } : {}) });
+    if (w.lock) { f.lockProgress = 0; f.lockTarget = null; }
     return;
+  }
+  if (w.melee && !f.inTitan) {
+    // knife magnetism: snap the swing onto a close pilot in front and lunge toward them
+    let best: Fighter | null = null, bestD = TUNING.LUNGE_RANGE;
+    for (const e of g.fighters) {
+      if (e === f || !e.alive || e.inTitan) continue;
+      const c = { x: e.pos.x, y: e.pos.y + 0.9 * TUNING.PILOT_SCALE, z: e.pos.z }, dx = c.x - o.x, dy = c.y - o.y, dz = c.z - o.z, dl = Math.hypot(dx, dy, dz);
+      if (dl >= bestD || dl < 0.01) continue;
+      if ((dx * base.x + dy * base.y + dz * base.z) / dl < TUNING.LUNGE_CONE) continue;
+      if (rayWorld(g, o, { x: dx / dl, y: dy / dl, z: dz / dl }, dl) < dl - 0.3) continue;
+      best = e; bestD = dl;
+    }
+    if (best) {
+      const dx = best.pos.x - f.pos.x, dz = best.pos.z - f.pos.z, hl = Math.hypot(dx, dz) || 1;
+      f.vel.x = dx / hl * TUNING.LUNGE_SPEED; f.vel.z = dz / hl * TUNING.LUNGE_SPEED;
+      damage(g, best, f, w.damage, weaponId);
+      return;
+    }
   }
   const moving = Math.hypot(f.vel.x, f.vel.z) > 1 || !f.grounded;
   // Stationary single-projectile shots follow the pattern exactly; movement still reduces accuracy.
@@ -976,14 +1049,15 @@ function fire(g: Game, f: Fighter, w: Weapon, weaponId = f.weapon) {
     if (p === 0 && !w.melee) g.tracers.push({ t: g.time, from: { x: o.x, y: o.y - 0.15, z: o.z }, to, byPlayer: f.id === 0 });
     if (target) {
       const falloff = w.cls !== "Sniper rifle" && !w.pierce && t > w.range * 0.5 ? 0.7 : 1;
-      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? TUNING.HEADSHOT_MULT : 1), weaponId);
+      damage(g, target, f, w.melee ? w.damage : w.damage * falloff * (head ? TUNING.HEADSHOT_MULT : 1), weaponId, head);
     }
   }
 }
 
-function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.weapon) {
+function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.weapon, head = false) {
   if (!target.alive) return;
-  if (target.inTitan) { amt *= titanDamageScale(g, target) * (WEAPONS[weapon]?.titanMult ?? 1); if (amt <= 0) return; }
+  if (target.inTitan) { amt *= (weapon === -5 ? 1 : titanDamageScale(g, target)) * (WEAPONS[weapon]?.titanMult ?? 1); if (amt <= 0) return; }
+  if (by.id === 0 && target !== by) g.lastHit = { t: g.time, kind: target.inTitan ? "titan" : head ? "head" : "body" };
   if (target.remote) {
     if (by.id === 0 && target.netId) { g.hitMarkerAt = g.time; g.outbox.push({ type: "hit", target: target.netId, dmg: Math.round(amt) }); }
     return;
@@ -996,7 +1070,11 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
     target.titan.hp -= amt;
     if (by.id === 0) g.hitMarkerAt = g.time;
     if (target.id === 0) g.damageAt = g.time;
-    if (target.titan.hp <= 0) destroyTitan(g, target, by);
+    if (target.titan.hp <= 0) {
+      // first time at zero the titan is doomed with a draining emergency hull; zero again destroys it
+      if (!target.titan.doomed) { target.titan.doomed = true; target.titan.hp = TUNING.TITAN_DOOM_HP; g.feed.push({ t: g.time, text: `${target.name}'s ${titanById(target.titanId).name} is doomed` }); }
+      else destroyTitan(g, target, by);
+    }
     return;
   }
   target.hp -= amt;
@@ -1006,7 +1084,7 @@ function damage(g: Game, target: Fighter, by: Fighter, amt: number, weapon = by.
 }
 
 function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapon ?? 0) {
-  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : weapon === -3 ? "Laser Shot" : weapon === -4 ? "Broadsword" : WEAPONS[weapon]?.name ?? "";
+  const weaponName = weapon === -1 ? "Impulse" : weapon === -2 && by ? titanWeapon(by).name : weapon === -3 ? "Laser Shot" : weapon === -4 ? "Broadsword" : weapon === -5 ? "Rodeo" : weapon === -6 ? "Auto-Titan" : WEAPONS[weapon]?.name ?? "";
   f.alive = false; f.hp = 0; f.deaths++; f.respawnAt = g.time + TUNING.RESPAWN_TIME;
   if (g.mode === "online") {
     // each client owns its own death; the killer credits itself when it hears this
@@ -1023,6 +1101,88 @@ function killFighter(g: Game, f: Fighter, by: Fighter | null, weapon = by?.weapo
 export function endMatch(g: Game, reason: string) {
   const top = Math.max(...g.fighters.map((f) => f.kills));
   g.over = { winners: g.fighters.filter((f) => f.kills === top).map((f) => f.name), reason };
+}
+
+/** Archer lock: holding aim on an enemy titan inside a narrow cone with line of sight builds a lock. */
+function updateLock(g: Game, f: Fighter, aiming: boolean, dt: number) {
+  let best: Fighter | null = null, bestA = TUNING.LOCK_CONE;
+  if (aiming) {
+    const o = eye(f), d = aimDir(f), range = WEAPONS[f.weapon]?.range ?? 300;
+    for (const e of g.fighters) {
+      if (e === f || !e.alive || !e.inTitan) continue;
+      const c = { x: e.pos.x - o.x, y: e.pos.y + TUNING.TITAN_HEIGHT * 0.55 - o.y, z: e.pos.z - o.z }, dl = Math.hypot(c.x, c.y, c.z);
+      if (dl > range || dl < 0.01) continue;
+      const a = Math.acos(Math.max(-1, Math.min(1, (c.x * d.x + c.y * d.y + c.z * d.z) / dl)));
+      if (a >= bestA || rayWorld(g, o, { x: c.x / dl, y: c.y / dl, z: c.z / dl }, dl) < dl - 1.5) continue;
+      best = e; bestA = a;
+    }
+  }
+  if (!best) { f.lockTarget = null; f.lockProgress = 0; return; }
+  if (best.id !== f.lockTarget) { f.lockTarget = best.id; f.lockProgress = 0; }
+  f.lockProgress = Math.min(1, f.lockProgress + dt / TUNING.LOCK_TIME);
+}
+/** True while an enemy is building a lock on this fighter or a homing missile is tracking them. */
+export function lockedOn(g: Game, f: Fighter) {
+  return g.fighters.some((o) => o !== f && o.alive && o.lockTarget === f.id && o.lockProgress > 0) || g.rockets.some((r) => r.homing === f);
+}
+/** Airborne pilot reaching a ledge lip within MANTLE_HEIGHT climbs straight onto it. */
+function tryMantle(g: Game, f: Fighter, hx: number, hz: number) {
+  const nx = hx ? -hx : 0, nz = hz ? -hz : 0, reach = TUNING.RADIUS + 0.35;
+  const px = f.pos.x + nx * reach, pz = f.pos.z + nz * reach;
+  let top = -Infinity;
+  for (const b of g.boxes) if (px > b.min.x && px < b.max.x && pz > b.min.z && pz < b.max.z && b.max.y > f.pos.y && b.max.y <= f.pos.y + TUNING.MANTLE_HEIGHT) top = Math.max(top, b.max.y);
+  if (top === -Infinity) return false;
+  const p = { x: px, y: top + 0.01, z: pz };
+  if (g.boxes.some((b) => overlaps(p, b))) return false;
+  f.pos = p; f.vel.y = 0; f.vel.x = nx * 4 + f.vel.x * Math.abs(nz); f.vel.z = nz * 4 + f.vel.z * Math.abs(nx);
+  f.grounded = true; f.jumpsLeft = 1; f.wallNormal = null; f.wallTime = 0; f.mantles++;
+  return true;
+}
+/** Falling onto an enemy titan's back starts a rodeo. */
+function tryRodeo(g: Game, f: Fighter) {
+  if (!f.alive || f.inTitan || f.vel.y > 0) return;
+  for (const e of g.fighters) {
+    if (e === f || !e.alive || !e.inTitan) continue;
+    const top = e.pos.y + TUNING.TITAN_HEIGHT;
+    if (Math.hypot(f.pos.x - e.pos.x, f.pos.z - e.pos.z) < TUNING.TITAN_RADIUS + 0.6 && f.pos.y >= top - 0.8 && f.pos.y <= top + 1.2) {
+      f.rodeo = e.id; f.rodeoAt = g.time; f.grapple = null; f.sliding = false; f.wallNormal = null;
+      return;
+    }
+  }
+}
+/** Riding a titan: stick to its back, jump to bail, after RODEO_TIME rip the hatch for big hull damage and get thrown clear. Returns true when movement is handled. */
+function stepRodeo(g: Game, f: Fighter, inp: Input) {
+  const e = g.fighters.find((o) => o.id === f.rodeo);
+  if (!f.alive || !e || !e.alive || !e.inTitan) { f.rodeo = null; return false; }
+  const jump = inp.jump && !f.jumpHeld; f.jumpHeld = inp.jump;
+  f.pos = { x: e.pos.x + Math.sin(e.yaw) * 0.6, y: e.pos.y + TUNING.TITAN_HEIGHT, z: e.pos.z + Math.cos(e.yaw) * 0.6 };
+  f.vel = { x: 0, y: 0, z: 0 }; f.grounded = true;
+  const launch = (up: number, back: number) => {
+    f.rodeo = null; f.grounded = false; f.jumpsLeft = 1;
+    f.vel = { x: Math.sin(e.yaw) * back, y: up, z: Math.cos(e.yaw) * back };
+  };
+  if (jump) { launch(TUNING.JUMP_V, 4); f.jumps++; return true; }
+  if (g.time - f.rodeoAt >= TUNING.RODEO_TIME) { damage(g, e, f, TUNING.RODEO_DAMAGE, -5); launch(12, TUNING.RODEO_LAUNCH); }
+  return true;
+}
+/** A landed, empty titan guards its spot and shoots the nearest visible enemy. */
+function stepAutoTitan(g: Game, f: Fighter) {
+  const t = f.titan!, w = titanById(f.titanId).weapon, o = { x: t.pos.x, y: t.pos.y + TUNING.TITAN_EYE, z: t.pos.z };
+  let best: Fighter | null = null, bestD = TUNING.AUTO_TITAN_RANGE, aim: Vec3 = o;
+  for (const e of g.fighters) {
+    if (e === f || !e.alive || (isCloaked(g, e) && !e.inTitan)) continue;
+    const c = { x: e.pos.x, y: e.pos.y + fighterHeight(e) * (e.inTitan ? 0.55 : 0.5 * TUNING.PILOT_SCALE), z: e.pos.z };
+    const dx = c.x - o.x, dy = c.y - o.y, dz = c.z - o.z, dl = Math.hypot(dx, dy, dz);
+    if (dl >= bestD || dl < 0.5) continue;
+    if (rayWorld(g, o, { x: dx / dl, y: dy / dl, z: dz / dl }, dl) < dl - 0.5) continue;
+    best = e; bestD = dl; aim = c;
+  }
+  if (!best) return;
+  t.yaw = Math.atan2(-(aim.x - o.x), -(aim.z - o.z));
+  if (g.time < (t.nextShot ?? 0)) return;
+  t.nextShot = g.time + 60 / (w.rpm * TUNING.AUTO_TITAN_RATE);
+  g.tracers.push({ t: g.time, from: o, to: aim, byPlayer: false });
+  damage(g, best, f, w.damage * Math.max(1, w.pellets * 0.6), -6);
 }
 
 function botInput(g: Game, f: Fighter): Input {
@@ -1045,6 +1205,9 @@ function botInput(g: Game, f: Fighter): Input {
     f.goal = sp ? { x: sp.x + (Math.random() - 0.5) * 10, y: 0, z: sp.z + (Math.random() - 0.5) * 10 } : { x: (Math.random() - 0.5) * 52, y: 0, z: (Math.random() - 0.5) * 52 };
     f.thinkAt = g.time + 4 + Math.random() * 4;
   }
+  // bots call in and board their titans when ready
+  if (f.titanMeter >= 100 && !f.titan) inp.titan = !f.titanHeld;
+  else if (f.titan && !f.inTitan && g.time >= f.titan.landAt) { if (canEmbark(g, f)) inp.titan = !f.titanHeld; else { f.goal = { ...f.titan.pos }; target = null; } }
   if (target) {
     const ep = eye(target);
     const dx = ep.x - o.x, dz = ep.z - o.z, dy = ep.y - o.y - 0.2;
@@ -1108,6 +1271,13 @@ export function stepRockets(g: Game, dt: number) {
   g.rockets = g.rockets.filter((r) => {
     const w = WEAPONS[r.weapon];
     if (!w?.rocket) return false;
+    const h = r.homing;
+    if (h && h.alive && h.inTitan) {
+      const tx = h.pos.x - r.pos.x, ty = h.pos.y + TUNING.TITAN_HEIGHT * 0.55 - r.pos.y, tz = h.pos.z - r.pos.z, tl = Math.hypot(tx, ty, tz) || 1;
+      const k = Math.min(1, TUNING.HOMING_TURN * dt);
+      const nx = r.dir.x + (tx / tl - r.dir.x) * k, ny = r.dir.y + (ty / tl - r.dir.y) * k, nz = r.dir.z + (tz / tl - r.dir.z) * k, nl = Math.hypot(nx, ny, nz) || 1;
+      r.dir = { x: nx / nl, y: ny / nl, z: nz / nl };
+    }
     const travel = Math.min(r.remaining, w.rocket.speed * dt);
     let distance = rayWorld(g, r.pos, r.dir, travel);
     let direct: Fighter | null = null;
@@ -1157,6 +1327,8 @@ export function step(g: Game, playerInput: Input, dt: number) {
     stepFighter(g, f, f.id === 0 ? playerInput : botInput(g, f), dt);
     if (g.over) return;
   }
+  for (const f of g.fighters) if (!f.remote && f.titan && !f.inTitan && g.time >= f.titan.landAt) stepAutoTitan(g, f);
+  if (g.over) return;
   stepRockets(g, dt);
   stepGrenades(g, dt);
   g.tracers = g.tracers.filter((t) => g.time - t.t < 0.08);

@@ -188,7 +188,7 @@ export class NetSession {
         round: this.match.id, id: this.myId, n: this.name, x: q(me.pos.x), y: q(me.pos.y), z: q(me.pos.z),
         yaw: q(me.yaw), pitch: q(me.pitch), alive: me.alive, k: me.kills, d: me.deaths, w: me.weapon, sliding: me.sliding, s: me.skin, u: this.uid ?? undefined, ck: isCloaked(g, me) || undefined, fm: this.forceShipment ? "shipment" : undefined,
         tt: me.titanId, sc: me.shots, jc: me.jumps, dj: me.dblJumps, it: me.inTitan || undefined, tm: me.inTitan && me.titanMode || undefined, tb: me.inTitan && me.titanBlocking || undefined, ta: me.inTitan && me.titanAbilityUntil > g.time ? q(me.titanAbilityUntil - g.time) : undefined,
-        ...(me.titan ? { tx: q(me.titan.pos.x), ty: q(me.titan.pos.y), tz: q(me.titan.pos.z), tyaw: q(me.titan.yaw), th: Math.round(me.titan.hp), td: q(Math.max(0, me.titan.landAt - g.time)) } : {}),
+        ...(me.titan ? { tx: q(me.titan.pos.x), ty: q(me.titan.pos.y), tz: q(me.titan.pos.z), tyaw: q(me.titan.yaw), th: Math.round(me.titan.hp), td: q(Math.max(0, me.titan.landAt - g.time)), dm: me.titan.doomed || undefined } : {}),
       });
     }
     if (this.isPublic && this.isCoordinator && now - this.lastBeat > 4000) {

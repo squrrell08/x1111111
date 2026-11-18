@@ -264,7 +264,12 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
       sprintPose.current += (sprintT - sprintPose.current) * (1 - Math.exp(-10 * dt));
       const rp = runPhase.current, sp = sprintPose.current;
       const bob = Math.abs(Math.sin(rp)) * 0.03 * moving * (1 + sp);
-      const reloadDip = p.reloadUntil ? 0.25 : 0;
+      // procedural reload: tilt and dip, mag out low, slap back up, settle; draw rises from below after a swap
+      const rTime = weaponStats(p, p.weapon)?.reload ?? 1, rr = p.reloadUntil ? Math.max(0, Math.min(1, 1 - (p.reloadUntil - g.time) / rTime)) : -1;
+      const reloadDip = rr < 0 ? 0 : rr < 0.25 ? rr / 0.25 * 0.18 : rr < 0.6 ? 0.18 + Math.sin((rr - 0.25) / 0.35 * Math.PI) * 0.04 : rr < 0.72 ? 0.18 - (rr - 0.6) / 0.12 * 0.24 : rr < 0.8 ? -0.06 : -0.06 * (1 - (rr - 0.8) / 0.2);
+      const reloadTilt = rr < 0 ? 0 : Math.sin(Math.min(1, rr / 0.85) * Math.PI) * 0.6;
+      const drawT = Math.min(1, Math.max(0, (g.time - p.drawnAt) / 0.3)), draw = (1 - drawT) ** 2;
+      const chargeShake = p.chargeStart ? Math.min(1, (g.time - p.chargeStart) / TUNING.CHARGE_TIME) * 0.004 * Math.sin(g.time * 90) : 0;
       const held = gun.current.children[0];
       const melee = WEAPONS[p.weapon]?.melee;
       const swing = melee ? Math.sin(Math.min(1, Math.max(0, (p.nextShot - g.time) / 0.6)) * Math.PI) : 0;
@@ -274,10 +279,10 @@ function Scene({ game, settings, onReady }: { game: React.MutableRefObject<Game>
         const target = new THREE.Vector3(aiming && !melee ? 0 : hipX - swing * 0.12, (aiming && !melee ? -0.12 : -0.26) - (aiming ? bob * 0.15 : bob) - reloadDip, -0.55 + (melee ? -swing * 0.25 : kick * 0.2));
         held.position.lerp(target, 1 - Math.exp(-20 * dt));
         const sway = Math.sin(rp) * moving * (0.02 + sp * 0.04);
-        held.position.x += sway; held.position.y -= sp * 0.06;
-        held.rotation.z = melee ? -swing * 0.5 : sway * 2 + sp * 0.55;
+        held.position.x += sway + chargeShake; held.position.y -= sp * 0.06 + draw * 0.35;
+        held.rotation.z = melee ? -swing * 0.5 : sway * 2 + sp * 0.55 + reloadTilt;
         held.rotation.y = sp * 0.75 + Math.cos(rp) * moving * 0.03;
-        held.rotation.x = -sp * 0.25 + Math.sin(rp * 2) * moving * 0.02;
+        held.rotation.x = -sp * 0.25 + Math.sin(rp * 2) * moving * 0.02 - draw * 0.9 + (rr >= 0.6 && rr < 0.8 ? 0.12 : 0);
       }
       gun.current.visible = p.alive && !p.inTitan && !isScoped(p, aimHeld);
     }

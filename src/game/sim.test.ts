@@ -547,6 +547,8 @@ describe("titans", () => {
     p.titanId = "ronin"; p.titanMeter = 100; callTitan(g, p); g.time = p.titan!.landAt; p.pos = { ...p.titan!.pos }; embark(g, p);
     applyRemoteHitT(g, "e", 400); expect(p.hp).toBe(100); expect(p.titan!.hp).toBe(titanById("ronin").hp - 400);
     for (let i = 0; i < 4; i++) applyRemoteHitT(g, "e", 400);
+    expect(p.titan?.doomed).toBe(true); expect(p.titan?.hp).toBe(TUNING.TITAN_DOOM_HP); expect(p.inTitan).toBe(true);
+    applyRemoteHitT(g, "e", 400); applyRemoteHitT(g, "e", 400);
     expect(p.titan).toBeNull(); expect(p.inTitan).toBe(false); expect(p.alive).toBe(true); expect(p.vel.y).toBe(18);
   });
   it("offers three chassis", () => { expect(TITANS.map((t) => t.name)).toEqual(["Arclight", "Bulwark", "Wraith"]); });
@@ -644,7 +646,7 @@ describe("pilot hitbox and headshots", () => {
 
 describe("anti-titan weapons", () => {
   it("multiply damage against titans only", () => {
-    expect(WEAPONS[11]!.titanMult).toBe(10);
+    expect(WEAPONS.slice(11).map((w) => [w.name, w.titanMult])).toEqual([["Charge Rifle", 6], ["Mag Launcher", 4.5], ["Thunderbolt", 6], ["Archer", 7]]);
     expect(WEAPONS.slice(11).every((w) => (w.titanMult ?? 0) > 1)).toBe(true);
   });
 });
@@ -663,5 +665,76 @@ describe("shipment joke map", () => {
     const g = createGame("bots", "P", undefined, "grapple", "shipment");
     expect(g.mapId).toBe("shipment");
     for (const f of g.fighters) { expect(Math.abs(f.pos.x)).toBeLessThanOrEqual(SHIPMENT_BOUNDS.x); expect(Math.abs(f.pos.z)).toBeLessThanOrEqual(SHIPMENT_BOUNDS.z); }
+  });
+});
+
+import { lockedOn, callTitan as ctN, embark as emN } from "./sim";
+describe("titan combat batch", () => {
+  const ready = (titanId: "ion" | "legion" | "ronin" = "legion") => {
+    const g = createGame("bots", "P", { primary: 0, secondary: 1, antiTitan: 14, melee: 3 }, "grapple", "exoplanet"); g.fighters.length = 2;
+    const [p, e] = g.fighters as [any, any];
+    g.boxes = [{ min: { x: -80, y: -1, z: -80 }, max: { x: 80, y: 0, z: 80 }, kind: "floor" }];
+    p.pos = { x: 4, y: 0, z: 4 }; p.vel = { x: 0, y: 0, z: 0 };
+    e.titanId = titanId; e.titanMeter = 100; e.pos = { x: 4, y: 0, z: -16 }; e.yaw = 0; ctN(g, e); g.time = e.titan.landAt; e.pos = { ...e.titan.pos }; emN(g, e);
+    return { g, p, e };
+  };
+  it("doomed titans drain 25 hull per second and eject when empty", () => {
+    const { g, e } = ready(); e.titan.doomed = true; e.titan.hp = 50;
+    for (let i = 0; i < 50; i++) stepFighter(g, e, idle, 0.02);
+    expect(e.titan.hp).toBeCloseTo(25, 5);
+    for (let i = 0; i < 55; i++) stepFighter(g, e, idle, 0.02); expect(e.titan).toBeNull(); expect(e.alive).toBe(true);
+  });
+  it("the Charge Rifle only fires after 0.8s of holding and releasing early cancels", () => {
+    const g = createGame("bots", "P", { primary: 0, secondary: 1, antiTitan: 11, melee: 3 }); g.fighters.length = 1; const p = g.fighters[0]!; p.weapon = 11;
+    const hold = { ...idle, fire: true };
+    for (let i = 0; i < 10; i++) { g.time += 0.05; stepFighter(g, p, hold, 0.05); }
+    expect(p.shots).toBe(0);
+    g.time += 0.05; stepFighter(g, p, idle, 0.05); expect(p.chargeStart).toBe(0);
+    for (let i = 0; i < 18; i++) { g.time += 0.05; stepFighter(g, p, hold, 0.05); }
+    expect(p.shots).toBe(1);
+  });
+  it("the Archer needs 1.2s of aim on a titan before it can fire, then homes in", () => {
+    const { g, p, e } = ready(); p.weapon = 14; p.yaw = 0;
+    const dz = e.pos.z - p.pos.z; p.pitch = Math.atan2(e.pos.y + TUNING.TITAN_HEIGHT * 0.55 - (p.pos.y + TUNING.EYE), -dz);
+    const aimFire = { ...idle, aim: true, fire: true };
+    for (let i = 0; i < 10; i++) { g.time += 0.1; stepFighter(g, p, { ...aimFire, fire: i % 2 === 0 }, 0.1); }
+    expect(p.shots).toBe(0); expect(lockedOn(g, e)).toBe(true);
+    for (let i = 0; i < 4; i++) { g.time += 0.1; stepFighter(g, p, { ...aimFire, fire: i % 2 === 0 }, 0.1); }
+    expect(p.shots).toBe(1); expect(g.rockets[0]?.homing).toBe(e);
+  });
+  it("Archer rockets deal 7x damage to titans (490 per hit)", () => {
+    const { g, p, e } = ready(); const hp = e.titan.hp;
+    g.rockets.push({ pos: { x: e.pos.x, y: e.pos.y + 2, z: e.pos.z + 3 }, dir: { x: 0, y: 0, z: -1 }, by: p, weapon: 14, remaining: 50 });
+    stepRockets(g, 0.1); expect(hp - e.titan.hp).toBeCloseTo(490, 5);
+  });
+  it("landing on an enemy titan starts a rodeo that deals 1200 hull damage after 2s", () => {
+    const { g, p, e } = ready("legion"); const hp = e.titan.hp;
+    p.pos = { x: e.pos.x, y: e.pos.y + TUNING.TITAN_HEIGHT + 0.5, z: e.pos.z }; p.vel = { x: 0, y: -2, z: 0 }; p.grounded = false;
+    g.time += 0.016; stepFighter(g, p, idle, 0.016); expect(p.rodeo).toBe(e.id);
+    for (let i = 0; i < 130; i++) { g.time += 0.016; stepFighter(g, p, idle, 0.016); }
+    expect(hp - e.titan.hp).toBe(1200); expect(p.rodeo).toBeNull(); expect(p.vel.y).toBeGreaterThan(10);
+  });
+  it("an airborne pilot pushing into a ledge up to 1.8m high climbs onto it", () => {
+    const g = createGame("bots", "P"); g.fighters.length = 1; const p = g.fighters[0]!;
+    g.boxes = [{ min: { x: -50, y: -1, z: -50 }, max: { x: 50, y: 0, z: 50 }, kind: "floor" }, { min: { x: -5, y: 0, z: -10 }, max: { x: 5, y: 2.2, z: -2 }, kind: "container" }];
+    p.pos = { x: 0, y: 0.6, z: -1.5 }; p.vel = { x: 0, y: 1, z: -5 }; p.yaw = 0; p.grounded = false;
+    for (let i = 0; i < 10; i++) { g.time += 0.016; stepFighter(g, p, { ...idle, fwd: 1 }, 0.016); }
+    expect(p.mantles).toBe(1); expect(p.pos.y).toBeGreaterThanOrEqual(2.2);
+  });
+  it("a knife swing snaps onto a pilot within 3.5m in front", () => {
+    const g = createGame("bots", "P"); g.fighters.length = 2; const [p, e] = g.fighters as [any, any];
+    g.boxes = [{ min: { x: -50, y: -1, z: -50 }, max: { x: 50, y: 0, z: 50 }, kind: "floor" }];
+    p.pos = { x: 0, y: 0, z: 0 }; p.yaw = 0.3; p.pitch = 0; p.weapon = 3; p.grounded = true;
+    e.pos = { x: 0, y: 0, z: -3.2 };
+    g.time = 5; stepFighter(g, p, { ...idle, fire: true }, 0.016);
+    expect(e.alive).toBe(false);
+  });
+  it("an empty landed titan shoots a visible enemy pilot", () => {
+    const g = createGame("bots", "P", undefined, "grapple", "exoplanet"); g.fighters.length = 2; const [p, e] = g.fighters as [any, any];
+    g.boxes = [{ min: { x: -80, y: -1, z: -80 }, max: { x: 80, y: 0, z: 80 }, kind: "floor" }];
+    p.titanMeter = 100; p.pos = { x: 0, y: 0, z: 0 }; ctN(g, p); p.pos = { x: 30, y: 0, z: 30 };
+    e.pos = { x: p.titan.pos.x + 10, y: 0, z: p.titan.pos.z };
+    g.time = p.titan.landAt + 0.01; step(g, idle, 0.016);
+    expect(e.hp).toBeLessThan(100);
   });
 });

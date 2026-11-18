@@ -1,5 +1,5 @@
 // Titanfall-style HUDs for pilots and titans. Pure presentation: reads the simulation, never writes it.
-import { LOADOUT_SLOTS, TUNING, WEAPONS, titanById, titanWeapon, weaponStats, canEmbark, titanAbilityActive, type Game, type Fighter, type Gadget } from "./sim";
+import { LOADOUT_SLOTS, TUNING, WEAPONS, lockedOn, titanById, titanWeapon, weaponStats, canEmbark, titanAbilityActive, type Game, type Fighter, type Gadget } from "./sim";
 import { keyLabel, type Binds } from "./bindings";
 import { GadgetIcon, WeaponIcon, TitanGlyph, DashIcon, EjectIcon, TitanAbilityIcon, TitanAbility2Icon } from "./HudIcons";
 
@@ -63,6 +63,36 @@ function Feed({ g, p }: { g: Game; p: Fighter }) {
   </div>;
 }
 
+/** Charge Rifle meter, Archer lock brackets and rodeo progress around the crosshair. */
+function PilotCombat({ g, p, binds }: { g: Game; p: Fighter; binds: Binds }) {
+  const w = WEAPONS[p.weapon];
+  const charge = p.chargeStart ? Math.min(1, (g.time - p.chargeStart) / TUNING.CHARGE_TIME) : 0;
+  const lock = w?.lock ? p.lockProgress : 0, gap = 70 - lock * 46;
+  const target = p.lockTarget !== null ? g.fighters.find((f) => f.id === p.lockTarget) : undefined;
+  const rodeo = p.rodeo !== null ? Math.min(1, (g.time - p.rodeoAt) / TUNING.RODEO_TIME) : 0;
+  return <>
+    {charge > 0 && <div className="pointer-events-none absolute left-1/2 top-[54%] w-40 -translate-x-1/2 font-display text-hud" aria-label="Charge">
+      <div className="h-1.5 border border-hud/60 bg-hud-panel/60"><div className={`h-full ${charge >= 1 ? "bg-hud-warn" : "bg-hud-accent"}`} style={{ width: `${charge * 100}%` }} /></div>
+      <div className="mt-0.5 text-center text-[10px] uppercase tracking-[0.3em]">Charging</div>
+    </div>}
+    {w?.lock && target && <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-display" aria-label="Lock-on">
+      <svg width="160" height="160" viewBox="-80 -80 160 160" className={lock >= 1 ? "text-hud-warn" : "text-hud-accent"} aria-hidden>
+        <g fill="none" stroke="currentColor" strokeWidth="3">
+          <path d={`M${-gap} ${-gap + 14} V${-gap} H${-gap + 14}`} /><path d={`M${gap} ${-gap + 14} V${-gap} H${gap - 14}`} />
+          <path d={`M${-gap} ${gap - 14} V${gap} H${-gap + 14}`} /><path d={`M${gap} ${gap - 14} V${gap} H${gap - 14}`} />
+        </g>
+      </svg>
+      <div className={`-mt-6 text-center text-xs uppercase tracking-[0.3em] ${lock >= 1 ? "text-hud-warn" : "text-hud"}`}>{lock >= 1 ? "Locked" : "Locking"}</div>
+    </div>}
+    {w?.lock && !target && <div className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 font-display text-[10px] uppercase tracking-[0.3em] text-hud/70">Aim at a titan to lock</div>}
+    {rodeo > 0 && <div className="pointer-events-none absolute left-1/2 top-[38%] w-64 -translate-x-1/2 text-center font-display text-hud" aria-label="Rodeo">
+      <div className="text-lg uppercase tracking-[0.3em] text-hud-warn">Rodeo</div>
+      <div className="mt-1 h-2 border border-hud/60 bg-hud-panel/60"><div className="h-full bg-hud-warn" style={{ width: `${rodeo * 100}%` }} /></div>
+      <div className="mt-1 text-[10px] uppercase tracking-widest text-hud/80">Ripping hatch · {keyLabel(binds.jump)} to bail</div>
+    </div>}
+  </>;
+}
+
 /** Centre-screen confirmation when the local player gets a kill, like "KILLED name" in Titanfall 2. */
 function KillBanner({ g, p }: { g: Game; p: Fighter }) {
   const k = [...g.feed].reverse().find((f) => f.killer === p.name && f.victim !== p.name && g.time - f.t < 2.5);
@@ -85,7 +115,7 @@ export function PilotHud({ g, p, binds, timerText, leader, lobbyText }: Common) 
   return (
     <>
       <TopBar g={g} p={p} timerText={timerText} leader={leader} lobbyText={lobbyText} />
-      <Feed g={g} p={p} /><KillBanner g={g} p={p} />
+      <Feed g={g} p={p} /><KillBanner g={g} p={p} /><PilotCombat g={g} p={p} binds={binds} />
       {/* bottom left: titan meter ring, gadget, health */}
       <div className="pointer-events-none absolute bottom-5 left-5 flex items-end gap-4 font-display text-hud">
         <div className="flex flex-col items-center" aria-label="Titan status">
@@ -123,7 +153,8 @@ export function PilotHud({ g, p, binds, timerText, leader, lobbyText }: Common) 
 
 /** Cockpit HUD after the reference screenshot: framed visor, segmented hull bar, bracket reticle, dash ring and ability row. */
 export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }: Common & { introAt: number }) {
-  const spec = titanById(p.titanId), tw = titanWeapon(p), hull = p.titan ? p.titan.hp / spec.hp : 0;
+  const spec = titanById(p.titanId), tw = titanWeapon(p), doomed = !!p.titan?.doomed, hull = p.titan ? p.titan.hp / (doomed ? TUNING.TITAN_DOOM_HP : spec.hp) : 0;
+  const warn = lockedOn(g, p);
   const dashPct = p.titanDash / TUNING.TITAN_DASH_CHARGES * 100;
   const showIntro = g.time - introAt < 5;
   return (
@@ -141,8 +172,10 @@ export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }:
       <div className="pointer-events-none absolute left-1/2 top-[17%] w-[34vw] min-w-72 -translate-x-1/2" aria-label="Titan hull">
         <div className="flex justify-between font-display text-xs uppercase tracking-[0.3em] text-hud/80"><span>{spec.name}</span><span>{Math.ceil(p.titan?.hp ?? 0)}</span></div>
         <div className="hud-bar mt-1 flex h-4 gap-[3px] border border-hud/70 bg-hud-panel/60 p-[2px]">
-          {[0, 1, 2, 3, 4].map((i) => <div key={i} className="flex-1 bg-hud/10"><div className={`h-full ${hull < 0.25 ? "bg-hud-warn" : "bg-hud-accent"}`} style={{ width: `${Math.max(0, Math.min(1, hull * 5 - i)) * 100}%` }} /></div>)}
+          {[0, 1, 2, 3, 4].map((i) => <div key={i} className="flex-1 bg-hud/10"><div className={`h-full ${doomed ? "hud-doom-stripes" : hull < 0.25 ? "bg-hud-warn" : "bg-hud-accent"}`} style={{ width: `${Math.max(0, Math.min(1, hull * 5 - i)) * 100}%` }} /></div>)}
         </div>
+        {doomed && <div className="mt-2 animate-pulse text-center font-display text-lg uppercase tracking-[0.3em] text-hud-warn">Doomed · {keyLabel(binds.titan)} to eject</div>}
+        {warn && <div className="mt-2 animate-pulse text-center font-display text-sm uppercase tracking-[0.3em] text-hud-warn">⚠ Missile lock</div>}
       </div>
       {/* reticle */}
       <svg className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-hud" width="260" height="70" viewBox="0 0 260 70" aria-hidden>
@@ -167,7 +200,7 @@ export function TitanHud({ g, p, binds, timerText, leader, lobbyText, introAt }:
           <Ability label={`Dash ${Math.floor(p.titanDash)}/${TUNING.TITAN_DASH_CHARGES}`} keyName={keyLabel(binds.jump)} cooldown={p.titanDash < 1 ? Math.ceil((1 - p.titanDash) * TUNING.TITAN_DASH_RECHARGE) : 0}><DashIcon /></Ability>
           <Ability label={spec.ability.name} keyName={keyLabel(binds.grapple)} active={titanAbilityActive(g, p)} cooldown={titanAbilityActive(g, p) ? 0 : Math.max(0, Math.ceil(p.titanAbilityReadyAt - g.time))}><TitanAbilityIcon titan={spec.id} /></Ability>
           <Ability label={spec.ability2.name + (p.titanId === "ion" ? ` ${Math.round(p.titanEnergy * 100)}%` : "")} keyName={keyLabel(binds.ability2)} active={p.titanMode}><TitanAbility2Icon titan={spec.id} /></Ability>
-          <Ability label="Disembark" keyName={keyLabel(binds.titan)}><EjectIcon /></Ability>
+          <Ability label={doomed ? "Eject" : "Disembark"} active={doomed} keyName={keyLabel(binds.titan)}><EjectIcon /></Ability>
           <div className="flex flex-col items-center gap-1">
             <WeaponIcon cls={tw.cls} width={120} />
             <span className="text-[10px] uppercase tracking-widest text-hud/70">{tw.name}</span>
