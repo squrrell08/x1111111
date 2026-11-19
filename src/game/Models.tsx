@@ -148,9 +148,14 @@ export const TitanArms = ({ ref }: { ref?: React.Ref<THREE.Group> }) => (
           {v === "ion" && <group name="fpvortex" visible={false} position={[-0.4, 0.6, -2.4]}><VortexDisc r={2.6} /></group>}
           {/* right forearm into a gripping hand under the gun */}
           <TitanForearm start={[0.2, -0.4, 0.22]} end={[0.55, -0.8, 1.05]} color={TITAN_COLORS[v]} />
+          {/* elbow + upper arm running back past the camera so the whole arm reads at wide FOV */}
+          <TitanForearm start={[0.55, -0.8, 1.05]} end={[1.5, -1.7, 3.6]} color={TITAN_COLORS[v]} />
+          <mesh position={[1.5, -1.7, 3.6]}><boxGeometry args={[0.8, 0.6, 0.9]} /><Metal c={TITAN_COLORS[v]} /></mesh>
           <group position={[0, -0.4, 0.2]}><TitanHand c={TITAN_COLORS[v]} /></group>
           {/* left forearm reaching across to brace the front of the gun */}
           <TitanForearm start={[-0.2, -0.4, -0.65]} end={[-1.2, -0.75, 0.65]} color={TITAN_COLORS[v]} />
+          <TitanForearm start={[-1.2, -0.75, 0.65]} end={[-2.1, -1.7, 3.4]} color={TITAN_COLORS[v]} />
+          <mesh position={[-2.1, -1.7, 3.4]}><boxGeometry args={[0.8, 0.6, 0.9]} /><Metal c={TITAN_COLORS[v]} /></mesh>
           <group position={[0, -0.4, -0.65]} scale={[-1, 1, 1]}><TitanHand c={TITAN_COLORS[v]} /></group>
         </group>
       ))}
